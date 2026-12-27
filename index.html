@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="دفتري">
+<meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0C0C0C" media="(prefers-color-scheme: dark)">
+<meta name="description" content="مكتبتي وأفكاري في مكان واحد: قارئ كتب وملفات PDF مع الكتابة بالقلم والحواشي">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<title>دفتري: المكتبة والقارئ</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-view="library">
+
+<!-- ============ LIBRARY + NOTES SHELL ============ -->
+<div id="shell">
+<header class="top">
+  <div class="mast">
+    <h1>دفتري</h1>
+    <p class="tagline">مكتبتي وأفكاري في مكان واحد</p>
+    <span class="sync" id="sync" title="حالة الحفظ"><i></i><b>يجري الاتصال…</b></span>
+  </div>
+  <nav class="tabs" aria-label="الأقسام">
+    <a class="tab" href="#library" data-v="library">المكتبة</a>
+    <a class="tab" href="#notes" data-v="notes">الحواشي</a>
+  </nav>
+</header>
+
+<main id="libraryView" class="view">
+  <div class="lib-grid">
+    <section id="continue" class="continue" aria-label="أكمل القراءة"></section>
+    <section class="shelves">
+      <div class="shelf-head">
+        <h2>رفوفي</h2>
+        <div class="chips" id="filters" role="group" aria-label="تصفية الكتب">
+          <button class="chip" data-f="all" aria-pressed="true">الكل</button>
+          <button class="chip" data-f="reading" aria-pressed="false">أقرؤها</button>
+          <button class="chip" data-f="done" aria-pressed="false">أنهيتها</button>
+        </div>
+        <label class="search"><span class="sr">ابحث في الكتب</span><input type="search" id="q" placeholder="ابحث بالعنوان أو المؤلف"></label>
+      </div>
+      <div class="books" id="books"></div>
+    </section>
+  </div>
+  <input type="file" id="file" accept=".pdf,.epub,.txt,.md,.markdown,.html,.htm,application/pdf,application/epub+zip,text/plain,text/markdown,text/html" multiple hidden>
+</main>
+
+<main id="notesView" class="view">
+  <div class="notes-grid">
+    <aside class="nfilter">
+      <div class="ngroup"><h3>الكتب</h3><div id="nBooks"></div></div>
+      <div class="ngroup"><h3>ماذا يعني اللون</h3><div id="nColors"></div></div>
+      <button class="btn ghost" id="copyAll">انسخ الحواشي كنص</button>
+    </aside>
+    <section class="nlist">
+      <div class="nhead"><h2 id="nTitle">كل الحواشي</h2><button class="chip" id="nOnly" aria-pressed="false">عليها ملاحظات</button><label class="search"><span class="sr">ابحث في الحواشي</span><input type="search" id="nq" placeholder="ابحث في الحواشي"></label></div>
+      <div id="nCards" class="ncards"></div>
+    </section>
+  </div>
+</main>
+</div>
+
+<!-- ============ READER ============ -->
+<div id="reader" hidden>
+  <header class="rbar">
+    <div class="rstart">
+      <button class="ib" id="rBack" aria-label="رجوع إلى المكتبة"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+      <div class="rtitle"><b id="rBook"></b><span id="rSec"></span></div>
+    </div>
+    <div class="tools" id="tools" role="toolbar" aria-label="أدوات القلم">
+      <button class="ib" data-tool="read" aria-label="قراءة فقط" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5"/></svg></button>
+      <button class="ib" data-tool="hl" aria-label="تظليل" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M14.5 4.5l5 5L10 19H5v-5z"/><path d="M4 22h16"/></svg></button>
+      <button class="ib" data-tool="pen" aria-label="قلم" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/></svg></button>
+      <button class="ib" data-tool="erase" aria-label="ممحاة" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M8 20h12"/><path d="M4.5 15.5l9-9a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8L11 19H8z"/></svg></button>
+      <span class="colors" id="colors"></span>
+      <span class="sep"></span>
+      <button class="ib" id="undo" aria-label="تراجع"><svg viewBox="0 0 24 24"><path d="M15 7l4 4-4 4"/><path d="M19 11H9a5 5 0 0 0 0 10h2"/></svg></button>
+      <button class="ib" id="redo" aria-label="إعادة"><svg viewBox="0 0 24 24"><path d="M9 7L5 11l4 4"/><path d="M5 11h10a5 5 0 0 1 0 10h-2"/></svg></button>
+    </div>
+    <div class="rend">
+      <button class="ib" id="rToc" aria-label="الفهرس"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
+      <button class="ib" id="rNotes" aria-label="حواشي هذا الكتاب"><svg viewBox="0 0 24 24"><path d="M5 4h14v12l-4 4H5z"/><path d="M15 20v-4h4M8 9h8M8 13h5"/></svg></button>
+      <button class="ib" id="rAa" aria-label="إعدادات العرض"><svg viewBox="0 0 24 24"><path d="M3 18l5-12 5 12M5 14h6"/><path d="M15 18v-1.5a3 3 0 0 1 6 0V18M21 14.5c0-2-1-3-3-3"/></svg></button>
+    </div>
+  </header>
+  <div class="rscroll" id="rscroll">
+    <div class="page" id="page">
+      <article class="text" id="text"></article>
+      <aside class="margin" id="margin" aria-label="الهامش">
+        <span class="mlabel">الهامش: يكتب فيه القلم وحده</span>
+        <svg class="ink" id="ink"></svg>
+        <div class="palm" id="palm"><b>مسند الكف</b><span>اللمس هنا لا يُحتسب أثناء الكتابة</span></div>
+      </aside>
+    </div>
+  </div>
+  <footer class="rfoot">
+    <button class="ib" id="prevSec" aria-label="الفصل السابق"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+    <span id="rPos"></span>
+    <div class="bar"><i id="rBar"></i></div>
+    <span id="rLeft"></span>
+    <input type="range" id="pgRange" min="1" max="1" value="1" aria-label="الانتقال إلى صفحة">
+    <button class="ib" id="nextSec" aria-label="الفصل التالي"><svg viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button>
+  </footer>
+  <div class="kfoot" aria-hidden="true"><span id="kLeft"></span><span id="kPct"></span></div>
+  <div class="pop" id="pop" hidden></div>
+  <div class="drawer" id="drawer" hidden><div class="dhead"><h3 id="dTitle"></h3><button class="ib" id="dClose" aria-label="إغلاق"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div class="dbody" id="dBody"></div></div>
+  <div class="sheet" id="sheet" hidden></div>
+</div>
+
+<!-- ============ PAGES (PDF + notebooks) ============ -->
+<div id="pager" hidden>
+  <header class="rbar">
+    <div class="rstart">
+      <button class="ib" id="pgBack" aria-label="رجوع إلى المكتبة"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+      <div class="rtitle"><b id="pgTitle"></b><span id="pgPos"></span></div>
+    </div>
+    <div class="tools" id="pgTools" role="toolbar" aria-label="أدوات القلم">
+      <button class="ib" data-tool="pen" aria-label="قلم" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/></svg></button>
+      <button class="ib" data-tool="hl" aria-label="قلم تظليل" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M14.5 4.5l5 5L10 19H5v-5z"/><path d="M4 22h16"/></svg></button>
+      <button class="ib" data-tool="erase" aria-label="ممحاة" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M8 20h12"/><path d="M4.5 15.5l9-9a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8L11 19H8z"/></svg></button>
+      <span class="colors" id="pgColors"></span>
+      <span class="sizes" id="pgSizes"></span>
+      <span class="sep"></span>
+      <button class="ib" id="pgUndo" aria-label="تراجع"><svg viewBox="0 0 24 24"><path d="M15 7l4 4-4 4"/><path d="M19 11H9a5 5 0 0 0 0 10h2"/></svg></button>
+      <button class="ib" id="pgRedo" aria-label="إعادة"><svg viewBox="0 0 24 24"><path d="M9 7L5 11l4 4"/><path d="M5 11h10a5 5 0 0 1 0 10h-2"/></svg></button>
+    </div>
+    <div class="rend">
+      <button class="ib" id="pgFinger" aria-label="الكتابة بالإصبع" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M12 10.5V9a1.5 1.5 0 0 1 3 0v2"/><path d="M15 11a1.5 1.5 0 0 1 3 0v3a6 6 0 0 1-6 6h-1a6 6 0 0 1-5-2.7L4 14.5a1.5 1.5 0 0 1 2.5-1.6L9 15"/></svg></button>
+      <button class="ib" id="pgZoomOut" aria-label="تصغير"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4M8 11h6"/></svg></button>
+      <button class="ib" id="pgZoomIn" aria-label="تكبير"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4M8 11h6M11 8v6"/></svg></button>
+      <button class="ib" id="pgPages" aria-label="الصفحات"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></button>
+    </div>
+  </header>
+  <div class="pgscroll" id="pgScroll"><div class="pglist" id="pgList"></div></div>
+  <div class="pgfoot"><div class="bar"><i id="pgBar"></i></div></div>
+  <div class="drawer" id="pgDrawer" hidden><div class="dhead"><h3>الصفحات</h3><button class="ib" id="pgDClose" aria-label="إغلاق"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div class="dbody" id="pgDBody"></div></div>
+</div>
+
+<div class="modal" id="modal" hidden><div class="mbox" role="dialog" aria-modal="true" id="mbox"></div></div>
+<div class="nbox" id="nbox" role="dialog" aria-label="ملاحظة" hidden></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="jszip.min.js"></script>
+<script src="pdf.min.js"></script>
+<script src="parse.js"></script>
+<script src="store.js"></script>
+<script src="pages.js"></script>
+<script src="app.js"></script>
+<script>
+// يعمل بدون إنترنت بعد أول زيارة، ويطلب من المتصفح ألا يحذف بيانات المكتبة
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+}
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+</script>
+</body>
+</html>
