@@ -88,7 +88,9 @@
     try {
       sb = window.supabase.createClient(CFG.url, CFG.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'daftari-auth' } });
       const r = await withTimeout(sb.auth.getSession(), 8000);
-      const session = r && r.data && r.data.session;
+      let session = r && r.data && r.data.session;
+      // offline with an expired token: keep working as this user and send changes once back online
+      if (!session && r && r.timeout) { try { const s = JSON.parse(localStorage.getItem('daftari-auth') || 'null'); if (s && s.user && s.user.id) session = s; } catch (e) { /* ignore */ } }
       if (session && session.user) {
         user = session.user; uid = user.id; setMode('cloud');
         startRealtime();
