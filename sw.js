@@ -1,9 +1,10 @@
 // دفتري: يحفظ ملفات التطبيق على الجهاز ليعمل بدون إنترنت.
 // عند تعديل أي ملف ارفع رقم الإصدار هنا حتى يحدّث المتصفح نسخته.
-const VERSION = 'daftari-v1';
+const VERSION = 'daftari-v2';
 const FILES = [
   "./",
   "app.js",
+  "config.js",
   "fonts/ThmanyahSans-400.woff2",
   "fonts/ThmanyahSans-500.woff2",
   "fonts/ThmanyahSans-700.woff2",
@@ -36,6 +37,7 @@ const FILES = [
   "standard_fonts/LiberationSans-Regular.ttf",
   "store.js",
   "style.css",
+  "supabase.js",
 ];
 
 self.addEventListener('install', e => {

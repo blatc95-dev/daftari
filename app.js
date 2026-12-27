@@ -80,9 +80,56 @@ window.addEventListener('hashchange', route);
 // ---------- sync badge ----------
 function syncBadge(m) {
   const el = $('#sync'); el.classList.toggle('on', m === 'cloud'); el.classList.toggle('local', m === 'local');
-  el.querySelector('b').textContent = m === 'cloud' ? 'محفوظ في حسابك' : m === 'local' ? 'محفوظ على هذا الجهاز فقط' : 'يجري الاتصال…';
+  el.querySelector('b').textContent = m === 'cloud' ? 'متزامن مع حسابك' : m === 'local' ? (Store.canSync ? 'على هذا الجهاز فقط · سجّل دخولك' : 'محفوظ على هذا الجهاز فقط') : 'يجري الاتصال…';
 }
 Store.onMode(syncBadge);
+Store.onInfo = toast;
+$('#sync').addEventListener('click', () => { if (Store.canSync) accountBox(); });
+$('#sync').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && Store.canSync) { e.preventDefault(); accountBox(); } });
+function accountBox() {
+  const m = $('#modal'), box = $('#mbox');
+  const close = () => { m.hidden = true; box.innerHTML = ''; };
+  m.onclick = e => { if (e.target === m) close(); };
+  m.hidden = false;
+  if (Store.user) {
+    box.innerHTML = `<h3>حسابك</h3><p>${esc(Store.user.email || '')}</p><p>كتبك وتظليلاتك وكتابتك بالقلم تتزامن بين كل الأجهزة اللي تسجّل فيها دخولك بهذا الحساب.</p>
+      <div class="row"><button class="btn ghost" data-a="out">تسجيل الخروج</button><button class="btn" data-a="close">تمام</button></div>`;
+    box.querySelector('[data-a="close"]').onclick = close;
+    box.querySelector('[data-a="out"]').onclick = async () => { const ok = await confirmBox('تسجيل الخروج', 'كتبك تبقى في حسابك، وتقدر تسجّل دخولك مرة ثانية متى ما بغيت.', 'سجّل خروجي'); if (ok) { toast('أسجّل خروجك…'); await Store.signOut(); } };
+    return;
+  }
+  box.innerHTML = `<h3>سجّل دخولك للمزامنة</h3>
+    <p>سجّل بنفس الحساب في كل أجهزتك عشان تلقى نفس الكتب والتظليلات والملاحظات. الكتب اللي على هذا الجهاز ترتفع لحسابك تلقائياً.</p>
+    <form id="authF" class="authf" novalidate>
+      <label>الإيميل<input type="email" name="email" autocomplete="username" inputmode="email" dir="ltr" required></label>
+      <label>كلمة المرور<input type="password" name="password" autocomplete="current-password" dir="ltr" minlength="8" required></label>
+      <p class="authmsg" role="status" aria-live="polite"></p>
+      <div class="row"><button type="button" class="btn ghost" data-a="up">حساب جديد</button><button type="submit" class="btn">دخول</button></div>
+    </form>`;
+  const f = box.querySelector('#authF'), msg = box.querySelector('.authmsg');
+  const vals = () => ({ email: f.email.value.trim(), password: f.password.value });
+  const busy = on => box.querySelectorAll('button').forEach(b => { b.disabled = on; });
+  const say = (t, ok) => { msg.textContent = t; msg.classList.toggle('ok', !!ok); };
+  setTimeout(() => f.email.focus(), 30);
+  f.onsubmit = async e => {
+    e.preventDefault(); const v = vals();
+    if (!v.email || !v.password) return say('اكتب الإيميل وكلمة المرور');
+    busy(true); say('أسجّل دخولك…', true);
+    try { await Store.signIn(v.email, v.password); say('تم، أحمّل مكتبتك…', true); }
+    catch (err) { say(err.message); busy(false); }
+  };
+  box.querySelector('[data-a="up"]').onclick = async () => {
+    const v = vals();
+    if (!v.email || !v.password) return say('اكتب إيميلك وكلمة مرور جديدة (٨ أحرف على الأقل)، وبعدين اضغط «حساب جديد»');
+    if (v.password.length < 8) return say('كلمة المرور قصيرة، خلّها ٨ أحرف على الأقل');
+    busy(true); say('أنشئ حسابك…', true);
+    try {
+      const signedIn = await Store.signUp(v.email, v.password);
+      if (signedIn) say('تم إنشاء حسابك، أحمّل مكتبتك…', true);
+      else { say('أرسلت لك رابط تأكيد على إيميلك. افتحه، وبعدين ارجع هنا واضغط «دخول».', true); busy(false); }
+    } catch (err) { say(err.message); busy(false); }
+  };
+}
 
 // ================= LIBRARY =================
 function allBooks() { return [...S.lib.filter(b => b && b.id), guideMeta()]; }

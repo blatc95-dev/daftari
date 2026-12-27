@@ -36,7 +36,7 @@ body[data-view=read] #shell,body[data-view=pages] #shell{display:none}
 .mast{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 18px}
 .mast h1{font-family:var(--display);font-weight:900;font-size:clamp(2.6rem,7vw,4.2rem);line-height:1;margin:0}
 .tagline{margin:0;color:var(--muted);font-size:1.02rem}
-.sync{margin-inline-start:auto;display:flex;align-items:center;gap:7px;font-size:13px;color:var(--muted);white-space:nowrap}
+.sync{margin-inline-start:auto;display:flex;align-items:center;gap:7px;font-size:13px;color:var(--muted);white-space:nowrap;cursor:pointer;border-radius:99px;padding:6px 10px;min-height:36px}.sync:hover{background:var(--surface)}
 .sync i{width:8px;height:8px;border-radius:99px;background:var(--soft)}
 .sync.on i{background:var(--ok)}.sync.local i{background:var(--c1)}
 .tabs{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px;padding-bottom:14px;border-bottom:2px solid var(--ink)}
@@ -276,3 +276,4 @@ body.mside-right .page{direction:ltr}body.mside-right .page>*{direction:rtl}
 #reader{color:var(--ink)}
 #reader.paged #rLeft{display:none}
 #tools::-webkit-scrollbar{display:none}#tools{scrollbar-width:none}
+.authf{display:flex;flex-direction:column;gap:12px;margin:0}.authmsg{min-height:1.7em;font-size:14px;color:var(--c3)!important}.authmsg.ok{color:var(--muted)!important}
