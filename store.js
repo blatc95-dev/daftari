@@ -187,8 +187,8 @@
           const content = await iget('books', meta.id);
           if (content && (meta.fmt === 'pdf' || content instanceof Blob || content instanceof ArrayBuffer)) {
             const blob = content instanceof Blob ? content : new Blob([content], { type: 'application/pdf' });
-            meta.assets = await putPdf(meta.id, blob);
-          } else if (content) meta.asset = await putContent(meta.id, content);
+            meta.assets = await putPdf(meta.id, blob, null, true);
+          } else if (content) meta.asset = await putContent(meta.id, content, true);
         } catch (e) { /* the book stays on this device; its notes still go up */ }
         send.push({ id: b.id, data: meta }); await iput('kv', b.id, meta);
       }
@@ -228,8 +228,8 @@
     await saveLocalList(list);
     write('b_' + meta.id, meta);
   }
-  async function putContent(id, book) {
-    await iput('books', id, book);
+  async function putContent(id, book, skipLocal) {
+    if (!skipLocal) await iput('books', id, book);
     if (mode !== 'cloud') return null;
     const blob = new Blob([JSON.stringify(book)], { type: 'application/json' });
     return await upload(path(id, 'json'), blob, 'application/json');
@@ -237,7 +237,7 @@
   async function getContent(meta) {
     const local = await iget('books', meta.id);
     if (local) return local;
-    if (!isPath(meta.asset)) throw new Error('محتوى هذا الكتاب محفوظ على جهاز آخر فقط، فاستورده هنا مرة أخرى');
+    if (!isPath(meta.asset)) throw new Error('هذا الكتاب لسا ما ارتفع لحسابك. افتح دفتري على الجهاز اللي استوردته منه وهو متصل بالإنترنت، ويرتفع لحاله.');
     if (mode !== 'cloud') throw new Error('سجّل دخولك لتنزيل هذا الكتاب من حسابك');
     let book;
     try { book = JSON.parse(await (await download(meta.asset)).text()); } catch (e) { throw new Error('تعذر تنزيل الكتاب من حسابك الآن'); }
@@ -275,18 +275,52 @@
   }
 
   // ---------- PDF files and page ink ----------
-  async function putPdf(id, file, onProgress) {
-    await iput('books', id, file);
+  // big PDFs go up in parts under the 50 MB per-file limit, and are joined again on download
+  const PART = 45 * 1024 * 1024;
+  async function putPdf(id, file, onProgress, skipLocal) {
+    if (!skipLocal) await iput('books', id, file);
     if (mode !== 'cloud') return null;
-    const p = await upload(path(id, 'pdf'), file.type === 'application/pdf' ? file : new Blob([file], { type: 'application/pdf' }), 'application/pdf');
-    onProgress && onProgress(1, 1);
-    return [p];
+    const blob = file instanceof Blob ? file : new Blob([file], { type: 'application/pdf' });
+    const n = Math.max(1, Math.ceil(blob.size / PART)); const paths = [];
+    for (let i = 0; i < n; i++) {
+      const part = n === 1 ? blob : blob.slice(i * PART, Math.min(blob.size, (i + 1) * PART), 'application/pdf');
+      let tries = 0;
+      for (;;) {
+        try { paths.push(await upload(n === 1 ? path(id, 'pdf') : path(id, 'pdf.' + String(i).padStart(3, '0')), part, 'application/pdf')); break; }
+        catch (e) { if (++tries < 3 && isNet(e)) { await new Promise(r => setTimeout(r, 2000 * tries)); continue; } throw e; }
+      }
+      onProgress && onProgress(i + 1, n);
+    }
+    return paths;
+  }
+  // books saved on this device whose file never reached the account (too big before, offline, or imported signed out)
+  let uploading = false; const triedAt = {};
+  async function uploadMissing(list, saveMeta, onStatus) {
+    if (mode !== 'cloud' || uploading) return; uploading = true;
+    try {
+      for (const meta of list) {
+        if (!meta || meta.type !== 'book' || meta.kind === 'nb' || meta.builtin) continue;
+        const isPdf = meta.fmt === 'pdf';
+        if (isPdf ? (meta.assets || []).some(isPath) : isPath(meta.asset)) continue;
+        if (triedAt[meta.id] && Date.now() - triedAt[meta.id] < 10 * 60 * 1000) continue;
+        const content = await iget('books', meta.id); if (!content) continue;
+        triedAt[meta.id] = Date.now();
+        try {
+          onStatus && onStatus('أرفع «' + meta.title + '» إلى حسابك…');
+          const m = Object.assign({}, meta);
+          if (isPdf) m.assets = await putPdf(meta.id, content, (i, n) => { if (n > 1 && onStatus) onStatus('أرفع «' + meta.title + '» إلى حسابك: الجزء ' + i + ' من ' + n); }, true);
+          else m.asset = await putContent(meta.id, content, true);
+          await saveMeta(m);
+          onStatus && onStatus(null, 'رفعت «' + meta.title + '» إلى حسابك، وصار يفتح من أجهزتك الثانية');
+        } catch (e) { onStatus && onStatus(null, 'ما قدرت أرفع «' + meta.title + '» الحين، وبحاول مرة ثانية لاحقاً'); }
+      }
+    } finally { uploading = false; onStatus && onStatus(null); }
   }
   async function getPdf(meta, onProgress) {
     const local = await iget('books', meta.id);
     if (local) return local instanceof Blob ? await local.arrayBuffer() : local;
     const ids = (meta.assets || []).filter(isPath);
-    if (!ids.length) throw new Error('هذا الملف محفوظ على جهاز آخر فقط لأنه لم يُرفع إلى حسابك، فاستورده هنا مرة أخرى');
+    if (!ids.length) throw new Error('هذا الملف لسا ما ارتفع لحسابك. افتح دفتري على الجهاز اللي استوردته منه وهو متصل بالإنترنت، ويرتفع لحاله.');
     if (mode !== 'cloud') throw new Error('سجّل دخولك لتنزيل هذا الملف من حسابك');
     const bufs = [];
     for (let i = 0; i < ids.length; i++) { try { bufs.push(await download(ids[i])); } catch (e) { throw new Error('تعذر تنزيل الملف من حسابك الآن'); } onProgress && onProgress(i + 1, ids.length); }
@@ -313,7 +347,7 @@
 
   const Store = { init, onLibrary, saveMeta, putContent, getContent, deleteBook, loadAnn, saveAnn, loadInk, saveInk, watchDoc, allAnns, flushAll, iget, iput,
     putPdf, getPdf, loadPage, savePage, deleteDocs, uploadBlob, idelBook: id => idel('books', id), removeLocalMeta: async id => { const l = (await localList()).filter(x => x.id !== id); await saveLocalList(l); },
-    readDoc, saveDoc: (id, data, ms) => writeSoon(id, data, ms),
+    uploadMissing, readDoc, saveDoc: (id, data, ms) => writeSoon(id, data, ms),
     signIn, signUp, signOut, get user() { return user; }, get canSync() { return !!sb; },
     get mode() { return mode; }, onMode: f => listeners.add(f), onError: null, onInfo: null };
   window.Store = Store;
