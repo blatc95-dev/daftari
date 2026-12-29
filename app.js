@@ -7,7 +7,7 @@ const ar = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
 const now = () => Date.now();
 const uidGen = () => Math.random().toString(36).slice(2, 10) + now().toString(36).slice(-4);
 // keep equal to VERSION in sw.js: the "load update" button compares the two
-const APP_VERSION = 'daftari-v6';
+const APP_VERSION = 'daftari-v7';
 window.APP_BUILD = APP_VERSION;
 // highlight colours and their meanings come from Prefs (editable in the settings page)
 const hlIds = () => Prefs.colors().map(c => c.id);
@@ -928,7 +928,7 @@ async function renderSettings() {
   if (document.body.dataset.view !== 'settings') return;
   body.innerHTML = `
   <section class="sset"><h2>المظهر</h2>
-    <div class="themes">${THEMES.map(([v, l, d]) => `<button class="thm thm-${v}" data-theme="${v}" aria-pressed="${SET.theme === v}"><span class="thmi">${THEME_ICON[v]}</span><b>${l}</b><small>${d}</small></button>`).join('')}</div>
+    <div class="themes">${THEMES.map(([v, l, d]) => `<button class="thm thm-${v}" data-thm="${v}" aria-pressed="${SET.theme === v}"><span class="thmi">${THEME_ICON[v]}</span><b>${l}</b><small>${d}</small></button>`).join('')}</div>
   </section>
   <section class="sset"><h2>ألوان التظليل ومعانيها</h2>
     <p class="shelp">كل لون له معنى تختاره، ويظهر في كل الكتب وملفات PDF وصفحة الحواشي. غيّر اللون أو اسمه، والتظليلات القديمة تتحدث معه.</p>
@@ -963,7 +963,7 @@ async function renderSettings() {
 }
 let colorT = {};
 $('#settingsBody').addEventListener('click', async e => {
-  const th = e.target.closest('[data-theme]'); if (th) { setTheme(th.dataset.theme); return; }
+  const th = e.target.closest('button[data-thm]'); if (th) { setTheme(th.dataset.thm); return; }
   const up = e.target.closest('[data-up]'), dn = e.target.closest('[data-down]');
   if (up) { Prefs.moveColor(up.dataset.up, -1); renderSettings(); return; }
   if (dn) { Prefs.moveColor(dn.dataset.down, 1); renderSettings(); return; }
@@ -994,7 +994,7 @@ $('#settingsBody').addEventListener('keydown', e => { if (e.key === 'Enter' && e
 // ---------- load the newest version of the app ----------
 async function newestCache() { try { const ks = await caches.keys(); return ks.filter(k => /^daftari-v\d+$/.test(k)).sort((a, b) => +b.slice(9) - +a.slice(9))[0] || ''; } catch (e) { return ''; } }
 async function loadUpdate(btn) {
-  const label = btn.textContent; const done = t => { btn.textContent = t; setTimeout(() => { btn.disabled = false; btn.textContent = label; }, 2500); };
+  const label = btn.textContent; const done = t => { btn.textContent = t; setTimeout(() => { btn.disabled = false; btn.textContent = label; }, 4000); };
   btn.disabled = true; btn.textContent = 'أبحث عن تحديث…';
   if (S.meta) flushPos(); Store.flushAll();
   const restart = () => { btn.textContent = 'أعيد فتح دفتري…'; setTimeout(() => location.reload(), 500); };
@@ -1011,7 +1011,7 @@ async function loadUpdate(btn) {
     }
     const newest = await newestCache();
     if (newest && newest !== APP_VERSION) { restart(); return; }
-    done('عندك آخر نسخة ✓');
+    done('عندك آخر نسخة ✓'); toast('تحققت: عندك آخر نسخة، الإصدار ' + ar(APP_VERSION.replace(/\D/g, '')));
   } catch (e) { done(navigator.onLine ? 'ما قدرت أحدّث، جرّب بعد شوي' : 'ما فيه اتصال بالإنترنت'); }
 }
 
