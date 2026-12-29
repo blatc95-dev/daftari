@@ -1,6 +1,6 @@
-// دفتري: يحفظ ملفات التطبيق على الجهاز ليعمل بدون إنترنت.
-// عند تعديل أي ملف ارفع رقم الإصدار هنا حتى يحدّث المتصفح نسخته.
-const VERSION = 'daftari-v5';
+// دفتري: يجيب آخر نسخة من الموقع كل مرة إذا فيه إنترنت، ويحفظ نسخة على الجهاز ليعمل بدونه.
+// عند تعديل أي ملف ارفع رقم الإصدار هنا وفي APP_VERSION في app.js وفي وسم app-version في index.html.
+const VERSION = 'daftari-v6';
 const FILES = [
   "./",
   "app.js",
@@ -44,7 +44,8 @@ const FILES = [
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  // cache: 'reload' skips the browser's own HTTP cache, so every file is from the same version
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -61,8 +62,19 @@ self.addEventListener('fetch', e => {
     return;
   }
   if (url.origin !== location.origin) return;
-  e.respondWith(caches.match(req, { ignoreSearch: true }).then(hit => hit || fetch(req).then(res => {
-    if (res.ok) { const copy = res.clone(); caches.open(VERSION).then(c => c.put(req, copy)); }
-    return res;
-  }).catch(() => req.mode === 'navigate' ? caches.match('./') : Response.error())));
+  // the app's own files: network first (always the newest version when online), the saved copy when offline or slow
+  e.respondWith((async () => {
+    const cache = await caches.open(VERSION);
+    try {
+      const res = await Promise.race([
+        fetch(new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' })),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('slow')), 5000)),
+      ]);
+      if (res && res.ok && res.type === 'basic') cache.put(req, res.clone());
+      return res;
+    } catch (err) {
+      const hit = await caches.match(req, { ignoreSearch: true }) || (req.mode === 'navigate' ? await caches.match('./') : null);
+      return hit || Response.error();
+    }
+  })());
 });

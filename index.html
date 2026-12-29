@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
+<meta name="app-version" content="daftari-v6">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="دفتري">
 <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
@@ -166,10 +167,27 @@
 <script src="app.js"></script>
 <script>
 // يعمل بدون إنترنت بعد أول زيارة، ويطلب من المتصفح ألا يحذف بيانات المكتبة
-if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
-}
-if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+(function () {
+  var want = (document.querySelector('meta[name=app-version]') || {}).content;
+  var heal = function () {
+    // files from two versions got mixed: clear the saved copies and load everything fresh, once
+    try { if (sessionStorage.getItem('daftari.healed') === want) return; sessionStorage.setItem('daftari.healed', want); } catch (e) { return; }
+    var go = function () { location.reload(); };
+    if (window.caches) caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); }).then(go, go); else go();
+  };
+  if (window.APP_BUILD !== want || window.PAGES_BUILD !== want || !window.Prefs || !window.Ink) heal();
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    var had = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      // a newer version took over while this page was open: reload into it, once
+      if (!had) return;
+      try { if (sessionStorage.getItem('daftari.swr') === want) return; sessionStorage.setItem('daftari.swr', want); } catch (e) { return; }
+      location.reload();
+    });
+    window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(function (r) { r.update(); }).catch(function () {}); });
+  }
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+})();
 </script>
 </body>
 </html>
