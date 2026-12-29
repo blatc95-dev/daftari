@@ -6,6 +6,8 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&a
 const ar = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
 const now = () => Date.now();
 const uidGen = () => Math.random().toString(36).slice(2, 10) + now().toString(36).slice(-4);
+// keep equal to VERSION in sw.js: the "load update" button compares the two
+const APP_VERSION = 'daftari-v5';
 // highlight colours and their meanings come from Prefs (editable in the settings page)
 const hlIds = () => Prefs.colors().map(c => c.id);
 const firstColor = () => (Prefs.colors()[0] || { id: 'c1' }).id;
@@ -950,6 +952,10 @@ async function renderSettings() {
     <div class="setrow"><span>مربع الملاحظة بعد التظليل</span><div class="seg" id="sAuto"><button data-a="on" aria-pressed="${autoNote()}">يفتح تلقائياً</button><button data-a="off" aria-pressed="${!autoNote()}">عند الطلب</button></div></div>
     <p class="shelp">خط القراءة وحجمه ولون الصفحة تجدها داخل القارئ من زر «Aa».</p>
   </section>
+  <section class="sset"><h2>التحديثات</h2>
+    <div class="setrow"><span>الإصدار ${ar(APP_VERSION.replace(/\D/g, ''))}</span><button class="btn" id="sUpd">تحميل التحديث</button></div>
+    <p class="shelp">ينزّل آخر نسخة من دفتري ويعيد فتحه. كتبك وحواشيك ما تتأثر.</p>
+  </section>
   <section class="sset"><h2>الحساب والمزامنة</h2>
     <div class="setrow"><span>${Store.user ? 'مسجّل باسم ' + esc(Store.user.email || '') : 'غير مسجّل، وبياناتك على هذا الجهاز فقط'}</span><button class="btn ghost" id="sAcc">${Store.user ? 'الحساب' : 'سجّل دخولك'}</button></div>
   </section>`;
@@ -967,6 +973,7 @@ $('#settingsBody').addEventListener('click', async e => {
   if (td) { const t = Prefs.topic(td.dataset.tdel); if (!t) return; const ok = await confirmBox('حذف موضوع «' + t.name + '»؟', 'الاقتباسات نفسها تبقى، بس ما تعود مربوطة بهذا الموضوع.', 'احذف الموضوع', true); if (ok) { Prefs.removeTopic(t.id); renderSettings(); } return; }
   const to = e.target.closest('[data-topen]'); if (to) { S.nTopic = to.dataset.topen; S.nBook = 'all'; S.nColor = ''; location.hash = 'notes'; return; }
   const sa = e.target.closest('#sAuto [data-a]'); if (sa) { SET.autoNote = sa.dataset.a; saveSet(); $$('#sAuto button').forEach(x => x.setAttribute('aria-pressed', x === sa)); return; }
+  const ub = e.target.closest('#sUpd'); if (ub) { loadUpdate(ub); return; }
   if (e.target.closest('#sAcc')) { if (Store.canSync) accountBox(); else toast('المزامنة غير متاحة هنا'); }
 });
 $('#settingsBody').addEventListener('input', e => {
@@ -983,6 +990,30 @@ $('#settingsBody').addEventListener('submit', e => {
   Prefs.addTopic(v); toast('أُضيف الموضوع «' + v + '»'); renderSettings();
 });
 $('#settingsBody').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.cname,.tname')) { e.preventDefault(); e.target.blur(); } });
+// ---------- load the newest version of the app ----------
+async function newestCache() { try { const ks = await caches.keys(); return ks.filter(k => /^daftari-v\d+$/.test(k)).sort((a, b) => +b.slice(9) - +a.slice(9))[0] || ''; } catch (e) { return ''; } }
+async function loadUpdate(btn) {
+  const label = btn.textContent; const done = t => { btn.textContent = t; setTimeout(() => { btn.disabled = false; btn.textContent = label; }, 2500); };
+  btn.disabled = true; btn.textContent = 'أبحث عن تحديث…';
+  if (S.meta) flushPos(); Store.flushAll();
+  const restart = () => { btn.textContent = 'أعيد فتح دفتري…'; setTimeout(() => location.reload(), 500); };
+  if (!('serviceWorker' in navigator)) { restart(); return; }
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) { restart(); return; }
+    await reg.update();
+    const nw = reg.installing || reg.waiting;
+    if (nw) {
+      btn.textContent = 'أنزّل التحديث…';
+      await new Promise(res => { const t = setTimeout(res, 20000); const ck = () => { if (nw.state === 'activated' || nw.state === 'redundant') { clearTimeout(t); res(); } }; nw.addEventListener('statechange', ck); ck(); });
+      restart(); return;
+    }
+    const newest = await newestCache();
+    if (newest && newest !== APP_VERSION) { restart(); return; }
+    done('عندك آخر نسخة ✓');
+  } catch (e) { done(navigator.onLine ? 'ما قدرت أحدّث، جرّب بعد شوي' : 'ما فيه اتصال بالإنترنت'); }
+}
+
 // colours or topics changed here or on another device
 Prefs.onChange(() => {
   snapCache.clear();
