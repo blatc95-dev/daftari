@@ -1,5 +1,5 @@
 /* pages.js — page view for PDFs and notebooks: write anywhere on the page with the pencil */
-window.PAGES_BUILD = 'daftari-v9';
+window.PAGES_BUILD = 'daftari-v10';
 (function () {
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -438,6 +438,8 @@ window.PAGES_BUILD = 'daftari-v9';
       ? Prefs.colors().map(c => `<button class="sw" data-c="${esc(c.id)}" style="background:${c.hex}" aria-label="${esc(c.name)}" title="${esc(c.name)}" aria-pressed="${c.id === P.hc}"></button>`).join('')
       : PEN.map((c, i) => `<button class="sw" data-c="${i}" style="background:${c}" aria-label="لون القلم ${ar(i + 1)}" aria-pressed="${i === P.pc}"></button>`).join('');
     document.querySelectorAll('#pgTools [data-tool]').forEach(b => b.style.setProperty('--tipc', b.dataset.tool === 'hl' ? Prefs.hex(P.hc) : PEN[P.pc]));
+    const cm = document.getElementById('pgMean');
+    if (cm) { cm.hidden = !isHl; cm.innerHTML = `<i style="background:${Prefs.hex(P.hc)}"></i>${esc(Prefs.name(P.hc) || 'بدون معنى')}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>`; }
     el.pgSizes.innerHTML = [0, 1, 2].map(i => `<button class="sz" data-z="${i}" aria-label="سماكة ${ar(i + 1)}" aria-pressed="${i === si}"><i style="width:${[5, 8, 12][i]}px;height:${[5, 8, 12][i]}px"></i></button>`).join('');
     const hide = P.tool === 'erase';
     el.pgColors.style.display = hide ? 'none' : ''; el.pgSizes.style.display = hide ? 'none' : '';
@@ -485,6 +487,8 @@ window.PAGES_BUILD = 'daftari-v9';
     });
     el.pgUndo.onclick = undo; el.pgRedo.onclick = redo;
     $('#pgBack').onclick = () => { location.hash = 'library'; };
+    const pm = document.getElementById('pgMean');
+    if (pm) pm.onclick = e => App.colorLegend(e.currentTarget, P.hc, id => { P.hc = id; saveTools(); renderTools(); });
     $('#pgZoomIn').onclick = () => setZoom(P.zoom * 1.25);
     $('#pgZoomOut').onclick = () => setZoom(P.zoom / 1.25);
     $('#pgPages').onclick = openPages;

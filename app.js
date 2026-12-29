@@ -7,7 +7,7 @@ const ar = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
 const now = () => Date.now();
 const uidGen = () => Math.random().toString(36).slice(2, 10) + now().toString(36).slice(-4);
 // keep equal to VERSION in sw.js: the "load update" button compares the two
-const APP_VERSION = 'daftari-v9';
+const APP_VERSION = 'daftari-v10';
 window.APP_BUILD = APP_VERSION;
 // highlight colours and their meanings come from Prefs (editable in the settings page)
 const hlIds = () => Prefs.colors().map(c => c.id);
@@ -489,11 +489,35 @@ function renderColors() {
     ? [1, 2, 3].map(k => `<button class="sw" data-c="${k}" style="background:${PEN_VARS[k]}" aria-label="لون القلم" title="لون القلم" aria-pressed="${S.penColor === k}"></button>`).join('')
     : Prefs.colors().map(c => `<button class="sw" data-c="${esc(c.id)}" style="background:${c.hex}" aria-label="${esc(c.name)}" title="${esc(c.name)}" aria-pressed="${S.color === c.id}"></button>`).join('');
   $('#colors').style.visibility = (S.tool === 'read' || S.tool === 'erase') ? 'hidden' : 'visible';
+  // the chosen colour's meaning, always in view while highlighting; tap it for all of them
+  const cm = $('#cMean'); cm.hidden = pen || S.tool === 'read' || S.tool === 'erase';
+  cm.innerHTML = `<i style="background:${Prefs.hex(S.color)}"></i>${esc(Prefs.name(S.color) || 'بدون معنى')}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>`;
   $$('#tools [data-tool]').forEach(b => b.style.setProperty('--tipc', b.dataset.tool === 'pen' && !paged() ? PEN_VARS[S.penColor] : Prefs.hex(S.color)));
 }
 function setTool(t) { S.tool = t; $$('#tools [data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === t)); renderColors(); tooling(); }
 function tooling() { $('#reader').classList.toggle('tooling', S.tool !== 'read' && (S.penSeen || matchMedia('(pointer:fine)').matches)); }
 $('#tools').addEventListener('click', e => { const b = e.target.closest('[data-tool]'); if (b) setTool(b.dataset.tool); const c = e.target.closest('.sw'); if (c) { if (S.tool === 'pen' && !paged()) S.penColor = +c.dataset.c; else S.color = c.dataset.c; renderColors(); } });
+$('#cMean').addEventListener('click', e => colorLegend(e.currentTarget, S.color, id => { S.color = id; renderColors(); }));
+
+// ---------- colour legend: every colour with its meaning, pick one ----------
+function colorLegend(anchor, current, onPick) {
+  const lg = $('#legend');
+  if (!lg.hidden && lg._anchor === anchor) { lg.hidden = true; return; }
+  lg._anchor = anchor;
+  lg.innerHTML = `<div class="lgh">ماذا يعني كل لون</div>${Prefs.colors().map(c => `<button class="lgr" data-lc="${esc(c.id)}" aria-pressed="${c.id === Prefs.cid(current)}"><i style="background:${c.hex}"></i><span>${esc(c.name)}</span></button>`).join('')}<a class="lge" href="#settings">عدّل الألوان ومعانيها</a>`;
+  lg.hidden = false;
+  const r = anchor.getBoundingClientRect(), w = lg.offsetWidth, hgt = lg.offsetHeight;
+  let left = Math.min(window.innerWidth - w - 8, Math.max(8, r.left + r.width / 2 - w / 2));
+  let top = r.bottom + 8; if (top + hgt > window.innerHeight - 8) top = Math.max(8, r.top - hgt - 8);
+  lg.style.left = left + 'px'; lg.style.top = top + 'px';
+  const off = ev => { if (!lg.contains(ev.target) && ev.target !== anchor && !anchor.contains(ev.target)) { lg.hidden = true; document.removeEventListener('pointerdown', off, true); } };
+  setTimeout(() => document.addEventListener('pointerdown', off, true), 0);
+  lg.onclick = ev => {
+    const b = ev.target.closest('[data-lc]');
+    if (b) { onPick(b.dataset.lc); lg.hidden = true; document.removeEventListener('pointerdown', off, true); return; }
+    if (ev.target.closest('.lge')) { lg.hidden = true; document.removeEventListener('pointerdown', off, true); }
+  };
+}
 setTool('hl');
 
 // ---------- undo ----------
@@ -1077,6 +1101,7 @@ Prefs.onChange(() => {
 // ================= API for pages.js =================
 const metaTimers = {};
 window.App = {
+  colorLegend,
   toast,
   confirm: confirmBox,
   saveMeta: m => { const i = S.lib.findIndex(b => b.id === m.id); if (i >= 0) S.lib[i] = m; return Store.saveMeta(m); },
