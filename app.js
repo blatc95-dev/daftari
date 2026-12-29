@@ -7,7 +7,7 @@ const ar = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
 const now = () => Date.now();
 const uidGen = () => Math.random().toString(36).slice(2, 10) + now().toString(36).slice(-4);
 // keep equal to VERSION in sw.js: the "load update" button compares the two
-const APP_VERSION = 'daftari-v8';
+const APP_VERSION = 'daftari-v9';
 window.APP_BUILD = APP_VERSION;
 // highlight colours and their meanings come from Prefs (editable in the settings page)
 const hlIds = () => Prefs.colors().map(c => c.id);
@@ -212,13 +212,63 @@ $('#file').addEventListener('change', async e => {
 
 async function importPdf(f) {
   const { meta } = await Pages.importPdf(f);
-  if (S.lib.some(b => b.id === meta.id)) { toast('«' + meta.title + '» موجود في مكتبتك'); return; }
+  const had = S.lib.find(b => b.id === meta.id);
+  if (had) {
+    // the same book is already in the library (from another device): keep the file here and link it to its notes
+    if (!(await Store.iget('books', meta.id))) { await Store.iput('books', meta.id, f); toast('ربطت الملف بكتاب «' + had.title + '» على هذا الجهاز، وحواشيك معه'); kickUploads(); }
+    else toast('«' + had.title + '» موجود في مكتبتك');
+    return;
+  }
+  let up = f;
+  if (Store.mode === 'cloud' && window.Compress && f.size >= Compress.MIN_SIZE) {
+    try {
+      const c = await Compress.pdf(f, (i, n) => { if (i % 5 === 0 || i === n) { S.busy = 'أضغط «' + meta.title + '» قبل رفعه: صفحة ' + ar(i) + ' من ' + ar(n); renderLibrary(); } });
+      if (c) { up = c; meta.csize = c.size; }
+    } catch (err) { /* upload the original */ }
+  }
   S.busy = 'أحفظ «' + meta.title + '» في حسابك…'; renderLibrary();
-  try { meta.assets = await Store.putPdf(meta.id, f, (i, n) => { if (n > 1) { S.busy = 'أرفع «' + meta.title + '»: الجزء ' + ar(i) + ' من ' + ar(n); renderLibrary(); } }); }
+  try { meta.assets = await Store.putPdf(meta.id, f, (i, n) => { if (n > 1) { S.busy = 'أرفع «' + meta.title + '»: الجزء ' + ar(i) + ' من ' + ar(n); renderLibrary(); } }, false, up); }
   catch (err) { meta.assets = null; toast('حُفظ الملف على هذا الجهاز فقط، لأني لم أستطع رفعه إلى حسابك الآن'); }
+  if (up !== f) toast('ضغطت «' + meta.title + '» من ' + ar(Math.round(f.size / 1048576)) + ' إلى ' + ar(Math.round(up.size / 1048576)) + ' ميغابايت قبل رفعه');
   await Store.saveMeta(meta);
   if (!S.lib.some(b => b.id === meta.id)) S.lib.push(meta);
   toast('أُضيف «' + meta.title + '»، ' + ar(meta.pages.length) + ' صفحة');
+}
+// a book whose file is not in the account: pick the same PDF from this device or iCloud Drive
+function linkFile(meta) {
+  const m = $('#modal'), box = $('#mbox');
+  box.innerHTML = `<h3>ملف «${esc(meta.title)}» مو على هذا الجهاز</h3>
+    <p>الملف ما وصل لحسابك بعد. إذا عندك نسخة منه هنا أو في iCloud Drive، اختره وأربطه بالكتاب، وتلقى تظليلاتك وحواشيك عليه.</p>
+    <p>أو افتح دفتري على الجهاز اللي استوردته منه وهو متصل، ويرتفع لحسابك لحاله.</p>
+    <div class="row"><button class="btn ghost" data-l="no">لاحقاً</button><button class="btn" data-l="pick">اختر الملف</button></div>`;
+  m.hidden = false;
+  const close = () => { m.hidden = true; box.innerHTML = ''; };
+  m.onclick = e => { if (e.target === m) close(); };
+  box.querySelector('[data-l="no"]').onclick = close;
+  box.querySelector('[data-l="pick"]').onclick = () => {
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.pdf,application/pdf';
+    inp.onchange = async () => {
+      const f = inp.files && inp.files[0]; if (!f) return;
+      close(); S.busy = 'أتحقق من الملف…'; renderLibrary();
+      try {
+        const { meta: got } = await Pages.importPdf(f);
+        if (got.id !== meta.id) { toast('هذا ملف مختلف عن «' + meta.title + '»، اختر نفس الملف اللي استوردته أول مرة'); return; }
+        await Store.iput('books', meta.id, f);
+        toast('ربطت الملف، وهذي حواشيك عليه');
+        S.busy = null; renderLibrary(); kickUploads();
+        openBook(meta);
+      } catch (err) { toast('ما قدرت أقرأ الملف'); }
+      finally { if (S.busy) { S.busy = null; renderLibrary(); } }
+    };
+    inp.click();
+  };
+}
+function kickUploads() {
+  if (Store.mode !== 'cloud') return;
+  Store.uploadMissing(S.lib.slice(), m => App.saveMeta(m), (busy, note) => {
+    S.busy = busy ? ar(busy) : ''; if (document.body.dataset.view === 'library') renderLibrary();
+    if (note) toast(ar(note));
+  });
 }
 async function newNotebook() {
   const tpls = Pages.TPL;
@@ -237,7 +287,7 @@ const text = $('#text'), margin = $('#margin'), inkSvg = $('#ink'), scroller = $
 async function openBook(meta) {
   if (meta.fmt === 'pdf' || meta.kind === 'nb') {
     S.pagesOpen = true; location.hash = 'pages';
-    try { await Pages.open(meta); } catch (err) { toast((err && err.message) || 'تعذر فتح الملف'); location.hash = 'library'; }
+    try { await Pages.open(meta); } catch (err) { location.hash = 'library'; if (err && err.code === 'missing') linkFile(meta); else toast((err && err.message) || 'تعذر فتح الملف'); }
     return;
   }
   try {
@@ -1045,10 +1095,7 @@ window.App = {
   Store.onLibrary((list, local) => {
     S.lib = list.filter(b => b && b.id && b.type === 'book'); const v = document.body.dataset.view; if (v === 'library') renderLibrary(); else if (v === 'notes') renderNotes();
     // files that never reached the account go up now from the device that has them
-    if (!local && Store.mode === 'cloud') Store.uploadMissing(S.lib.slice(), m => App.saveMeta(m), (busy, note) => {
-      S.busy = busy ? ar(busy) : ''; if (document.body.dataset.view === 'library') renderLibrary();
-      if (note) toast(ar(note));
-    });
+    if (!local) kickUploads();
   });
 })();
 }

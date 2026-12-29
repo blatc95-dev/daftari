@@ -277,10 +277,11 @@
   // ---------- PDF files and page ink ----------
   // big PDFs go up in parts under the 50 MB per-file limit, and are joined again on download
   const PART = 45 * 1024 * 1024;
-  async function putPdf(id, file, onProgress, skipLocal) {
+  async function putPdf(id, file, onProgress, skipLocal, upFile) {
     if (!skipLocal) await iput('books', id, file);
     if (mode !== 'cloud') return null;
-    const blob = file instanceof Blob ? file : new Blob([file], { type: 'application/pdf' });
+    const src = upFile || file;
+    const blob = src instanceof Blob ? src : new Blob([src], { type: 'application/pdf' });
     const n = Math.max(1, Math.ceil(blob.size / PART)); const paths = [];
     for (let i = 0; i < n; i++) {
       const part = n === 1 ? blob : blob.slice(i * PART, Math.min(blob.size, (i + 1) * PART), 'application/pdf');
@@ -308,7 +309,15 @@
         try {
           onStatus && onStatus('أرفع «' + meta.title + '» إلى حسابك…');
           const m = Object.assign({}, meta);
-          if (isPdf) m.assets = await putPdf(meta.id, content, (i, n) => { if (n > 1 && onStatus) onStatus('أرفع «' + meta.title + '» إلى حسابك: الجزء ' + i + ' من ' + n); }, true);
+          if (isPdf) {
+            const file = content instanceof Blob ? content : new Blob([content], { type: 'application/pdf' });
+            let up = file;
+            if (window.Compress && file.size >= Compress.MIN_SIZE) {
+              try { const c = await Compress.pdf(file, (i, n) => { if (onStatus && (i % 5 === 0 || i === n)) onStatus('أضغط «' + meta.title + '» قبل رفعه: صفحة ' + i + ' من ' + n); }); if (c) up = c; } catch (e) { /* upload the original */ }
+            }
+            m.assets = await putPdf(meta.id, file, (i, n) => { if (n > 1 && onStatus) onStatus('أرفع «' + meta.title + '» إلى حسابك: الجزء ' + i + ' من ' + n); }, true, up);
+            if (up !== file) m.csize = up.size;
+          }
           else m.asset = await putContent(meta.id, content, true);
           await saveMeta(m);
           onStatus && onStatus(null, 'رفعت «' + meta.title + '» إلى حسابك، وصار يفتح من أجهزتك الثانية');
@@ -320,7 +329,7 @@
     const local = await iget('books', meta.id);
     if (local) return local instanceof Blob ? await local.arrayBuffer() : local;
     const ids = (meta.assets || []).filter(isPath);
-    if (!ids.length) throw new Error('هذا الملف لسا ما ارتفع لحسابك. افتح دفتري على الجهاز اللي استوردته منه وهو متصل بالإنترنت، ويرتفع لحاله.');
+    if (!ids.length) { const e = new Error('هذا الملف لسا ما ارتفع لحسابك. افتح دفتري على الجهاز اللي استوردته منه وهو متصل بالإنترنت، ويرتفع لحاله.'); e.code = 'missing'; throw e; }
     if (mode !== 'cloud') throw new Error('سجّل دخولك لتنزيل هذا الملف من حسابك');
     const bufs = [];
     for (let i = 0; i < ids.length; i++) { try { bufs.push(await download(ids[i])); } catch (e) { throw new Error('تعذر تنزيل الملف من حسابك الآن'); } onProgress && onProgress(i + 1, ids.length); }
