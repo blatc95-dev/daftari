@@ -7,7 +7,7 @@ const ar = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
 const now = () => Date.now();
 const uidGen = () => Math.random().toString(36).slice(2, 10) + now().toString(36).slice(-4);
 // keep equal to VERSION in sw.js: the "load update" button compares the two
-const APP_VERSION = 'daftari-v10';
+const APP_VERSION = 'daftari-v11';
 window.APP_BUILD = APP_VERSION;
 // highlight colours and their meanings come from Prefs (editable in the settings page)
 const hlIds = () => Prefs.colors().map(c => c.id);

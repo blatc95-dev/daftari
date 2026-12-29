@@ -1,5 +1,5 @@
 /* pages.js — page view for PDFs and notebooks: write anywhere on the page with the pencil */
-window.PAGES_BUILD = 'daftari-v10';
+window.PAGES_BUILD = 'daftari-v11';
 (function () {
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -19,7 +19,7 @@ window.PAGES_BUILD = 'daftari-v10';
   const W = 10000;
 
   const P = { meta: null, pdf: null, aspect: 1.414, aspects: {}, zoom: 1, tool: 'pen', pc: 0, hc: 0, ps: 1, hs: 1, docs: {}, upd: {}, undo: [], redo: [], unsub: [], finger: false, rendered: new Map(), cur: 0 };
-  try { const s = JSON.parse(localStorage.getItem('maktaba.pages') || '{}'); Object.assign(P, { pc: s.pc || 0, hc: typeof s.hc === 'string' ? s.hc : 'c' + ((s.hc || 0) + 1), ps: s.ps ?? 1, hs: s.hs ?? 1, finger: !!s.finger, tool: s.tool || 'pen' }); } catch (e) { /* defaults */ }
+  try { const s = JSON.parse(localStorage.getItem('maktaba.pages') || '{}'); Object.assign(P, { pc: s.pc || 0, hc: typeof s.hc === 'string' ? s.hc : 'c' + ((s.hc || 0) + 1), ps: s.ps ?? 1, hs: s.hs ?? 1, finger: false, tool: s.tool || 'pen' }); } catch (e) { /* defaults */ }
   const saveTools = () => { try { localStorage.setItem('maktaba.pages', JSON.stringify({ pc: P.pc, hc: P.hc, ps: P.ps, hs: P.hs, finger: P.finger, tool: P.tool })); } catch (e) { /* ignore */ } };
 
   const el = {};
@@ -67,6 +67,8 @@ window.PAGES_BUILD = 'daftari-v10';
     renderTools(); updUndo();
     const pi = ann.pos && typeof ann.pos.p === 'number' ? Math.min(ann.pos.p, meta.pages.length - 1) : 0;
     requestAnimationFrame(() => { scrollToPage(pi, ann.pos ? ann.pos.f || 0 : 0); observe(); });
+    // index highlights on every inked page, not only the ones in view, so all of them reach the notes page
+    setTimeout(() => { if (!P.meta) return; (P.meta.inked || []).forEach(k => { if (!P.docs[k] && P.meta.pages.includes(k)) loadInk(k); }); }, 1500);
     meta.opened = now(); App.saveMeta(meta);
   }
   function close(silent) {
@@ -118,6 +120,7 @@ window.PAGES_BUILD = 'daftari-v10';
       if (!c.isConnected) return;
       await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
       P.rendered.set(k, c);
+      backfillSnaps(k);
       if (P.rendered.size > 10) { const first = P.rendered.keys().next().value; const oc = P.rendered.get(first); if (oc && !isNear(oc.parentElement)) { oc.remove(); P.rendered.delete(first); } }
     } catch (e) { /* page render failed; leave blank */ }
   }
@@ -129,7 +132,8 @@ window.PAGES_BUILD = 'daftari-v10';
     P.docs[k] = { st: [] };
     const d = await Store.loadPage(P.meta.id, k);
     P.docs[k] = { st: (d.st || []).slice() }; P.upd[k] = d.upd || 0;
-    drawPage(k);
+    drawPage(k); syncIndex(k);
+    if (!k.startsWith('n') || P.rendered.has(k)) backfillSnaps(k);
     P.unsub.push(Store.watchDoc('k_' + P.meta.id + '_' + k, nd => { if ((nd.upd || 0) > (P.upd[k] || 0) && !P.drag) { P.docs[k] = { st: (nd.st || []).slice() }; P.upd[k] = nd.upd; drawPage(k); } }));
   }
   function savePageInk(k) {
@@ -141,7 +145,8 @@ window.PAGES_BUILD = 'daftari-v10';
   // notes written on highlights are also listed in the book's annotation doc, for the notes page
   function syncIndex(k) {
     if (!P.ann) return;
-    const notes = P.docs[k].st.filter(x => x.note || x.tp).map(x => ({ id: x.id, k, note: x.note || '', img: x.img || null, col: x.t === 'hl' ? hlColor(x) : x.c, cid: x.t === 'hl' ? hlCid(x) : '', tp: x.tp || undefined, ts: x.ts || now() }));
+    // every highlight shows in the notes page, with or without a written note
+    const notes = P.docs[k].st.filter(x => x.t === 'hl' || x.note || x.tp).map(x => ({ id: x.id, k, note: x.note || '', img: x.img || null, col: x.t === 'hl' ? hlColor(x) : x.c, cid: x.t === 'hl' ? hlCid(x) : '', tp: x.tp || undefined, ts: x.ts || now() }));
     const old = P.ann.pn || []; const pn = old.filter(x => x.k !== k).concat(notes);
     if (JSON.stringify(pn) === JSON.stringify(old)) return;
     P.ann.pn = pn; saveAnnDoc(800);
@@ -185,7 +190,7 @@ window.PAGES_BUILD = 'daftari-v10';
     const pg = el.pgList.querySelector(`.pg[data-k="${CSS.escape(k)}"]`); if (!pg) return null;
     const H = W * (pg.clientHeight / pg.clientWidth);
     const bb = bboxOf(st);
-    const x1 = Math.max(0, bb[0] - 260), x2 = Math.min(W, bb[2] + 260), y1 = Math.max(0, bb[1] - 70), y2 = Math.min(H, bb[3] + 70);
+    const x1 = Math.max(0, bb[0] - 260), x2 = Math.min(W, bb[2] + 260), y1 = Math.max(0, bb[1] - 150), y2 = Math.min(H, bb[3] + 150);
     const outW = Math.min(1100, Math.round((x2 - x1) / W * Math.max(pg.clientWidth, 380) * 1.6)); const s = outW / (x2 - x1); const outH = Math.round((y2 - y1) * s);
     if (outW < 10 || outH < 10) return null;
     const out = document.createElement('canvas'); out.width = outW; out.height = outH;
@@ -250,6 +255,23 @@ window.PAGES_BUILD = 'daftari-v10';
     const c = snap || snapCanvas(k, cur); if (!c) return;
     const img = await saveSnap(c); if (img) patchStroke(k, id, { img });
   }
+  // a picture for each highlight, so it can be listed in the notes page even without a note
+  const snapping = new Set();
+  function queueSnap(k, id) {
+    if (snapping.has(id)) return; snapping.add(id);
+    setTimeout(async () => {
+      try {
+        const st = P.docs[k] && P.docs[k].st.find(z => z.id === id); if (!st || st.img) return;
+        if (k.startsWith('n') && !P.rendered.has(k)) return;
+        const c = snapCanvas(k, st); if (!c) return;
+        const img = await saveSnap(c);
+        const cur = P.docs[k] && P.docs[k].st.find(z => z.id === id);
+        if (img && cur && !cur.img) { P.docs[k].st = P.docs[k].st.map(x => x.id === id ? Object.assign({}, x, { img }) : x); savePageInk(k); }
+      } catch (e) { /* the highlight still works; it is listed without a picture */ }
+      finally { snapping.delete(id); }
+    }, 60);
+  }
+  function backfillSnaps(k) { const d = P.docs[k]; if (!d) return; d.st.filter(x => x.t === 'hl' && !x.img).slice(0, 12).forEach(x => queueSnap(k, x.id)); }
   function goToKey(k) { requestAnimationFrame(() => requestAnimationFrame(() => { const i = P.meta ? P.meta.pages.indexOf(k) : -1; if (i >= 0) scrollToPage(i, 0); })); }
 
   // ---------- drawing ----------
@@ -319,6 +341,7 @@ window.PAGES_BUILD = 'daftari-v10';
     const apply = add => { if (add) P.docs[k].st = P.docs[k].st.concat([st]); else P.docs[k].st = P.docs[k].st.filter(x => x.id !== st.id); drawPage(k); savePageInk(k); };
     apply(true); pushOp({ u: () => apply(false), r: () => apply(true) });
     if (st.t === 'hl' && App.autoNote() && st.p.length >= 9) openStrokeNote(k, st.id, e.clientX, e.clientY, true);
+    if (st.t === 'hl') queueSnap(k, st.id);
   }
   function onTap(e) {
     if (lastType !== 'touch' || P.finger) return;
@@ -494,11 +517,11 @@ window.PAGES_BUILD = 'daftari-v10';
     $('#pgPages').onclick = openPages;
     $('#pgDClose').onclick = () => { el.pgDrawer.hidden = true; };
     el.pgDBody.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) { el.pgDrawer.hidden = true; scrollToPage(+g.dataset.go, 0); return; } const d = e.target.closest('[data-del]'); if (d) { el.pgDrawer.hidden = true; deletePage(+d.dataset.del); } });
-    $('#pgFinger').onclick = () => { P.finger = !P.finger; saveTools(); fingerUI(); toast(P.finger ? 'الإصبع يكتب الآن، وللتمرير استخدم إصبعين' : 'الإصبع للتمرير فقط، والقلم يكتب'); };
+    if ($('#pgFinger')) $('#pgFinger').onclick = () => { P.finger = !P.finger; saveTools(); fingerUI(); toast(P.finger ? 'الإصبع يكتب الآن، وللتمرير استخدم إصبعين' : 'الإصبع للتمرير فقط، والقلم يكتب'); };
     fingerUI();
     let rz = null; window.addEventListener('resize', () => { if (document.body.dataset.view !== 'pages' || !P.meta) return; clearTimeout(rz); rz = setTimeout(() => { const i = P.cur; layout(); observe(); scrollToPage(i, 0); }, 200); });
   }
-  function fingerUI() { const b = $('#pgFinger'); b.setAttribute('aria-pressed', P.finger); el.pgScroll.classList.toggle('fingerdraw', P.finger); }
+  function fingerUI() { const b = $('#pgFinger'); if (b) b.setAttribute('aria-pressed', P.finger); el.pgScroll.classList.toggle('fingerdraw', P.finger); }
 
   function refresh() { if (!P.meta || !el.pgList) return; renderTools(); el.pgList.querySelectorAll('.pg').forEach(pg => { if (P.docs[pg.dataset.k]) drawPage(pg.dataset.k); }); }
   window.Pages = { importPdf, newNotebook, open, close, init, refresh, TPL, goToKey };
