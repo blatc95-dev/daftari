@@ -6,8 +6,9 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&a
 const ar = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
 const now = () => Date.now();
 const uidGen = () => Math.random().toString(36).slice(2, 10) + now().toString(36).slice(-4);
-const HL_NAMES = { 1: 'فكرة مهمة', 2: 'تعريف', 3: 'اعتراض أو سؤال' };
-const HL_VARS = { 1: 'var(--c1)', 2: 'var(--c2)', 3: 'var(--c3)' };
+// highlight colours and their meanings come from Prefs (editable in the settings page)
+const hlIds = () => Prefs.colors().map(c => c.id);
+const firstColor = () => (Prefs.colors()[0] || { id: 'c1' }).id;
 const PEN_VARS = { 1: 'var(--ink)', 2: 'var(--c2)', 3: 'var(--c3)' };
 const COVERS = [['#0D0D0D', '#FFFFFF'], ['#1E5BD6', '#FFFFFF'], ['#E2462C', '#FFFFFF'], ['#F3F1EC', '#0D0D0D'], ['#2F2E2A', '#F3F1EA'], ['#9A7400', '#FFFFFF'], ['#E9E4D8', '#0D0D0D']];
 
@@ -37,7 +38,7 @@ const KFONTS = { thmanyah: '"Thmanyah Serif Text","Thmanyah Sans",serif', amiri:
 applySet();
 
 // ---------- state ----------
-const S = { lib: [], filter: 'all', q: '', meta: null, book: null, ann: null, annUpd: 0, sec: 0, ink: {}, inkUpd: {}, tool: 'hl', color: 1, undo: [], redo: [], penSeen: false, unsub: [], nBook: 'all', nColor: 0, nq: '' };
+const S = { lib: [], filter: 'all', q: '', meta: null, book: null, ann: null, annUpd: 0, sec: 0, ink: {}, inkUpd: {}, tool: 'hl', color: firstColor(), penColor: 1, undo: [], redo: [], penSeen: false, unsub: [], nBook: 'all', nColor: '', nTopic: '', nq: '' };
 const guideMeta = () => { const p = (() => { try { return JSON.parse(localStorage.getItem('maktaba.guide') || '{}'); } catch (e) { return {}; } })(); return Object.assign({ type: 'book', id: 'guide', title: Parse.GUIDE.title, author: Parse.GUIDE.author, builtin: true, secs: Parse.GUIDE.sections.map(s => [s.t, s.b.length]), pct: 0, opened: 0, added: 0 }, p); };
 
 // ---------- ui helpers ----------
@@ -68,12 +69,13 @@ function route() {
   if ((v === 'read' && !S.book) || (v === 'pages' && !S.pagesOpen)) { location.replace('#library'); return; }
   if (v !== 'read' && document.body.dataset.view === 'read') closeReader();
   if (v !== 'pages' && document.body.dataset.view === 'pages') { Pages.close(); S.pagesOpen = false; }
-  document.body.dataset.view = ['library', 'notes', 'read', 'pages'].includes(v) ? v : 'library';
+  document.body.dataset.view = ['library', 'notes', 'settings', 'read', 'pages'].includes(v) ? v : 'library';
   $('#reader').hidden = v !== 'read';
   $('#pager').hidden = v !== 'pages';
   $$('.tab[data-v]').forEach(t => { if (t.dataset.v === document.body.dataset.view) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current'); });
   if (v === 'notes') renderNotes();
   if (v === 'library') renderLibrary();
+  if (v === 'settings') renderSettings();
 }
 window.addEventListener('hashchange', route);
 
@@ -281,7 +283,7 @@ function blockInner(i, nums, live) {
       const cover = rng.filter(r => r.a <= a && r.z >= z);
       if (!cover.length) { html += seg; continue; }
       const top = cover[cover.length - 1].h;
-      html += `<mark class="k${top.c}${top.u ? ' u' : ''}${top === live ? ' live' : ''}" data-h="${esc(top.id)}">${seg}</mark>`;
+      html += `<mark class="hlm${top.u ? ' u' : ''}${top === live ? ' live' : ''}" style="--hb:${Prefs.fill(top.c)};--hc:${Prefs.hex(top.c)}" data-h="${esc(top.id)}">${seg}</mark>`;
       const ends = cover.filter(r => r.h.note && r.h.b2 === i && r.z === z && nums[r.h.id]);
       ends.forEach(r => { html += `<sup class="nb" data-h="${esc(r.h.id)}">${ar(nums[r.h.id])}</sup>`; });
     }
@@ -428,13 +430,17 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && S.m
 
 // ---------- tools ----------
 function renderColors() {
-  const pal = S.tool === 'pen' ? PEN_VARS : HL_VARS;
-  $('#colors').innerHTML = [1, 2, 3].map(k => `<button class="sw" data-c="${k}" style="background:${pal[k]}" aria-label="${S.tool === 'pen' ? 'لون القلم' : HL_NAMES[k]}" aria-pressed="${S.color === k}"></button>`).join('');
+  if (!hlIds().includes(S.color)) S.color = firstColor();
+  const pen = S.tool === 'pen' && !paged();
+  $('#colors').innerHTML = pen
+    ? [1, 2, 3].map(k => `<button class="sw" data-c="${k}" style="background:${PEN_VARS[k]}" aria-label="لون القلم" title="لون القلم" aria-pressed="${S.penColor === k}"></button>`).join('')
+    : Prefs.colors().map(c => `<button class="sw" data-c="${esc(c.id)}" style="background:${c.hex}" aria-label="${esc(c.name)}" title="${esc(c.name)}" aria-pressed="${S.color === c.id}"></button>`).join('');
   $('#colors').style.visibility = (S.tool === 'read' || S.tool === 'erase') ? 'hidden' : 'visible';
+  $$('#tools [data-tool]').forEach(b => b.style.setProperty('--tipc', b.dataset.tool === 'pen' && !paged() ? PEN_VARS[S.penColor] : Prefs.hex(S.color)));
 }
 function setTool(t) { S.tool = t; $$('#tools [data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === t)); renderColors(); tooling(); }
 function tooling() { $('#reader').classList.toggle('tooling', S.tool !== 'read' && (S.penSeen || matchMedia('(pointer:fine)').matches)); }
-$('#tools').addEventListener('click', e => { const b = e.target.closest('[data-tool]'); if (b) setTool(b.dataset.tool); const c = e.target.closest('.sw'); if (c) { S.color = +c.dataset.c; renderColors(); } });
+$('#tools').addEventListener('click', e => { const b = e.target.closest('[data-tool]'); if (b) setTool(b.dataset.tool); const c = e.target.closest('.sw'); if (c) { if (S.tool === 'pen' && !paged()) S.penColor = +c.dataset.c; else S.color = c.dataset.c; renderColors(); } });
 setTool('hl');
 
 // ---------- undo ----------
@@ -587,11 +593,11 @@ document.addEventListener('selectionchange', () => {
     const r = sel.getRangeAt(0); if (!text.contains(r.commonAncestorContainer)) return;
     const a = posFrom(r.startContainer, r.startOffset), z = posFrom(r.endContainer, r.endOffset); if (!a || !z) return;
     const rect = r.getBoundingClientRect();
-    showPop(`${[1, 2, 3].map(k => `<button class="sw" data-sel="${k}" style="background:${HL_VARS[k]}" aria-label="ظلّل: ${HL_NAMES[k]}"></button>`).join('')}<button class="t" data-sel="copy">نسخ</button>`, rect.left + rect.width / 2, rect.bottom + 8, true);
+    showPop(`${Prefs.colors().map(c => `<button class="sw" data-sel="${esc(c.id)}" style="background:${c.hex}" aria-label="ظلّل: ${esc(c.name)}" title="${esc(c.name)}"></button>`).join('')}<button class="t" data-sel="copy">نسخ</button>`, rect.left + rect.width / 2, rect.bottom + 8, true);
     pop.onclick = ev => {
       const b = ev.target.closest('[data-sel]'); if (!b) return;
       if (b.dataset.sel === 'copy') { copyText(String(sel)); hidePop(); return; }
-      const sn = snap(a.b, a.o, z.b, z.o); const h = Object.assign({ id: uidGen(), s: S.sec, c: +b.dataset.sel, u: false, ts: now() }, sn); h.text = textOf(h);
+      const sn = snap(a.b, a.o, z.b, z.o); const h = Object.assign({ id: uidGen(), s: S.sec, c: b.dataset.sel, u: false, ts: now() }, sn); h.text = textOf(h);
       sel.removeAllRanges(); hidePop(); hlOp([h], []);
       if (autoNote()) openHlNote(h, rect.left + rect.width / 2, rect.bottom, true);
     };
@@ -607,6 +613,7 @@ function noteBox(o) {
   b.innerHTML = `<div class="nbh"><b>${esc(o.title || 'ملاحظة')}</b>${o.fresh ? '<span>تُحفظ في صفحة الحواشي</span>' : ''}</div>
     ${o.image ? `<img class="nbimg" src="${o.image}"${snapWAttr(o.image)} alt="لقطة من المقطع المظلل">` : ''}
     <textarea id="nbT" rows="3" placeholder="اكتب ملاحظتك هنا، أو اكتب عليها بالقلم مباشرة">${esc(o.value || '')}</textarea>
+    <div class="nbtp"><label for="nbTp">الموضوع</label><select id="nbTp"><option value="">بدون موضوع</option>${Prefs.topics().map(t => `<option value="${esc(t.id)}"${t.id === o.topic ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}<option value="__new">+ موضوع جديد…</option></select><input id="nbTpNew" type="text" placeholder="اكتب اسم الموضوع" hidden></div>
     <div class="nbr">${o.value && o.onDelete ? '<button class="btn ghost" data-nb="del">احذف الملاحظة</button>' : ''}<span style="flex:1"></span><button class="btn ghost" data-nb="skip">${o.fresh ? 'تخطَّ' : 'إلغاء'}</button><button class="btn" data-nb="ok">حفظ</button></div>`;
   b.hidden = false;
   const w = b.offsetWidth, h = b.offsetHeight, vh = (window.visualViewport ? visualViewport.height : window.innerHeight);
@@ -615,12 +622,18 @@ function noteBox(o) {
   b.style.left = left + 'px'; b.style.top = top + 'px';
   const t = $('#nbT');
   try { t.focus({ preventScroll: true }); } catch (e) { t.focus(); }
-  const original = (o.value || '').trim();
+  const original = (o.value || '').trim(), origTopic = o.topic || '';
+  const tpSel = $('#nbTp'), tpNew = $('#nbTpNew');
+  tpSel.onchange = () => { const isNew = tpSel.value === '__new'; tpNew.hidden = !isNew; if (isNew) tpNew.focus(); };
+  tpNew.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); t.focus(); } };
   const close = save => {
     if (nbClose !== close) return;
     nbClose = null; document.removeEventListener('pointerdown', outside, true);
-    const v = t.value.trim(); b.hidden = true; b.innerHTML = '';
-    if (save && v !== original) o.onSave(v);
+    const v = t.value.trim();
+    let topic = tpSel.value;
+    if (topic === '__new') topic = tpNew.value.trim() ? Prefs.addTopic(tpNew.value) : origTopic;
+    b.hidden = true; b.innerHTML = '';
+    if (save && (v !== original || topic !== origTopic)) o.onSave(v, { topic });
   };
   const outside = e => { if (!b.contains(e.target)) close(true); };
   setTimeout(() => document.addEventListener('pointerdown', outside, true), 0);
@@ -637,7 +650,7 @@ function noteBox(o) {
 // a picture of a highlighted passage, drawn like the page it came from
 const snapCache = new Map();
 function textSnap(text, c, u, dir) {
-  const key = [text, c, u, dir].join('|'); if (snapCache.has(key)) return snapCache.get(key);
+  const key = [text, Prefs.hex(c), u, dir].join('|'); if (snapCache.has(key)) return snapCache.get(key);
   const dpr = 2, pad = 16, fs = 19, lh = Math.round(fs * 1.9); let Wd = 440;
   const font = `${fs}px "Thmanyah Serif Text", "Thmanyah Sans", serif`;
   const cv = document.createElement('canvas'); const ctx = cv.getContext('2d');
@@ -650,20 +663,27 @@ function textSnap(text, c, u, dir) {
   cv.width = Wd * dpr; cv.height = (pad * 2 + Math.max(1, lines.length) * lh) * dpr;
   ctx.scale(dpr, dpr); ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, Wd, cv.height / dpr);
   ctx.font = font; ctx.direction = dir === 'ltr' ? 'ltr' : 'rtl'; ctx.textAlign = 'start'; ctx.textBaseline = 'middle';
-  const bg = { 1: '#F6E7A6', 2: '#D9E4FB', 3: '#F9D9D0' }, ul = { 1: '#E9C94A', 2: '#1E5BD6', 3: '#E2462C' };
+  const hx = Prefs.hex(c), rr = parseInt(hx.slice(1, 3), 16), gg = parseInt(hx.slice(3, 5), 16), bb = parseInt(hx.slice(5, 7), 16);
+  const bgc = `rgb(${Math.round(255 - (255 - rr) * 0.38)},${Math.round(255 - (255 - gg) * 0.38)},${Math.round(255 - (255 - bb) * 0.38)})`;
   lines.forEach((l, i) => {
     const y = pad + i * lh + lh / 2, w = ctx.measureText(l).width, x = ctx.direction === 'rtl' ? Wd - pad : pad, left = ctx.direction === 'rtl' ? x - w : x;
-    if (!u) { ctx.fillStyle = bg[c] || bg[1]; ctx.fillRect(left - 2, y - fs * 0.78, w + 4, fs * 1.56); }
+    if (!u) { ctx.fillStyle = bgc; ctx.fillRect(left - 2, y - fs * 0.78, w + 4, fs * 1.56); }
     ctx.fillStyle = '#0D0D0D'; ctx.fillText(l, x, y);
-    if (u) { ctx.fillStyle = ul[c] || ul[1]; ctx.fillRect(left, y + fs * 0.72, w, 2); }
+    if (u) { ctx.fillStyle = hx; ctx.fillRect(left, y + fs * 0.72, w, 2); }
   });
   const url = cv.toDataURL('image/png'); snapCache.set(key, url); snapW.set(url, Wd); return url;
 }
 const snapW = new Map();
 const snapWAttr = u => snapW.has(u) ? ` width="${snapW.get(u)}"` : '';
 function openHlNote(h, x, y, fresh) {
-  const setNote = v => { const cur = S.ann.hl.find(z => z.id === h.id); if (!cur) return; hlOp([Object.assign({}, cur, { note: v || undefined, ts: now() })], [cur]); if (v) toast('حُفظت الملاحظة في الحواشي'); };
-  noteBox({ x, y, fresh, image: textSnap(h.text || textOf(h), h.c, h.u, S.book && S.book.dir), value: h.note, title: 'ملاحظة على: ' + HL_NAMES[h.c], onSave: setNote, onDelete: () => setNote('') });
+  const setNote = (v, ex) => {
+    const cur = S.ann.hl.find(z => z.id === h.id); if (!cur) return;
+    const patch = { note: v || undefined, ts: now() }; if (ex) patch.tp = ex.topic || undefined;
+    hlOp([Object.assign({}, cur, patch)], [cur]);
+    if (v || (ex && ex.topic)) toast(ex && ex.topic && Prefs.topic(ex.topic) ? 'حُفظت في الحواشي، ضمن «' + Prefs.topic(ex.topic).name + '»' : 'حُفظت الملاحظة في الحواشي');
+  };
+  const nm = Prefs.name(h.c);
+  noteBox({ x, y, fresh, image: textSnap(h.text || textOf(h), h.c, h.u, S.book && S.book.dir), value: h.note, topic: h.tp, title: nm ? 'ملاحظة على: ' + nm : 'ملاحظة', onSave: setNote, onDelete: () => setNote('') });
 }
 
 // ---------- popovers ----------
@@ -677,12 +697,12 @@ function showPop(html, x, y, below) {
 function hidePop() { pop.hidden = true; pop.onclick = null; }
 function hidePopSoft() { if (!pop.hidden && !pop.querySelector('textarea')) hidePop(); }
 function showHlPop(h, x, y) {
-  const html = `${[1, 2, 3].map(k => `<button class="sw" data-k="${k}" style="background:${HL_VARS[k]}" aria-label="${HL_NAMES[k]}" aria-pressed="${h.c === k}"></button>`).join('')}
+  const html = `${Prefs.colors().map(c => `<button class="sw" data-k="${esc(c.id)}" style="background:${c.hex}" aria-label="${esc(c.name)}" title="${esc(c.name)}" aria-pressed="${Prefs.cid(h.c) === c.id}"></button>`).join('')}
     <button class="t hi" data-a="note">${h.note ? 'الملاحظة' : 'ملاحظة'}</button><button class="t" data-a="u">${h.u ? 'تظليل' : 'تسطير'}</button><button class="t" data-a="copy">نسخ</button><button class="t" data-a="del">حذف</button>`;
   showPop(html, x, y);
   pop.onclick = e => {
     const k = e.target.closest('[data-k]'); const a = e.target.closest('[data-a]');
-    if (k) { const old = Object.assign({}, h); const nw = Object.assign({}, h, { c: +k.dataset.k }); hlOp([nw], [old]); hidePop(); return; }
+    if (k) { const old = Object.assign({}, h); const nw = Object.assign({}, h, { c: k.dataset.k }); hlOp([nw], [old]); hidePop(); return; }
     if (!a) return;
     if (a.dataset.a === 'del') { hlOp([], [h]); hidePop(); }
     if (a.dataset.a === 'copy') { copyText(h.text || textOf(h)); hidePop(); }
@@ -700,27 +720,12 @@ function anchorFor(clientY) {
   for (const el of bl) { if (el.getBoundingClientRect().top <= clientY) pick = el; else break; }
   return pick;
 }
-function outline(pts) {
-  if (!pts.length) return '';
-  if (pts.length === 1) { const p = pts[0], r = Math.max(0.8, p.w / 2); return `M${p.x - r},${p.y}a${r},${r} 0 1,0 ${r * 2},0a${r},${r} 0 1,0 ${-r * 2},0`; }
-  const sm = pts.map((p, i) => { const a = pts[Math.max(0, i - 1)], c = pts[Math.min(pts.length - 1, i + 1)]; return { x: (a.x + 2 * p.x + c.x) / 4, y: (a.y + 2 * p.y + c.y) / 4, w: p.w }; });
-  const L = [], R = [];
-  for (let i = 0; i < sm.length; i++) {
-    const a = sm[Math.max(0, i - 1)], c = sm[Math.min(sm.length - 1, i + 1)];
-    let dx = c.x - a.x, dy = c.y - a.y; const len = Math.hypot(dx, dy) || 1; dx /= len; dy /= len;
-    const hw = sm[i].w / 2; L.push([sm[i].x - dy * hw, sm[i].y + dx * hw]); R.push([sm[i].x + dy * hw, sm[i].y - dx * hw]);
-  }
-  const f = n => n.toFixed(1);
-  const end = sm[sm.length - 1], st = sm[0];
-  return 'M' + L.map(p => f(p[0]) + ',' + f(p[1])).join('L') + `A${f(end.w / 2)},${f(end.w / 2)} 0 0,1 ` + R.slice().reverse().map(p => f(p[0]) + ',' + f(p[1])).join('L') + `A${f(st.w / 2)},${f(st.w / 2)} 0 0,1 ${f(L[0][0])},${f(L[0][1])}Z`;
-}
 function strokeAbs(st, mRect, blockTops) {
   const top = blockTops[st.a]; if (top == null) return null;
   const out = []; const p = st.p;
   for (let i = 0; i < p.length; i += 3) {
     const pr = p[i + 2] / 100;
-    const w = st.k === 'hl' ? 14 : Math.max(1.1, 2.6 * (0.35 + 1.3 * pr));
-    out.push({ x: p[i] / 1000 * mRect.width, y: top + p[i + 1] / 100 * fsPx(), w });
+    out.push({ x: p[i] / 1000 * mRect.width, y: top + p[i + 1] / 100 * fsPx(), p: Math.max(0.05, pr) });
   }
   return out;
 }
@@ -729,11 +734,16 @@ function blockTopsRel() {
   text.querySelectorAll('.b').forEach(el => { tops[+el.dataset.b] = el.getBoundingClientRect().top - mr.top; });
   return { tops, mr };
 }
+// pen strokes in the margin: px size of the line at normal pressure
+const MARGIN_PEN = 2.9, MARGIN_HL = 14;
+function inkPathD(st, pts) {
+  const P3 = pts.map(q => [q.x, q.y, q.p]);
+  return st.k === 'hl' ? Ink.linePath(P3) : Ink.penPath(P3, MARGIN_PEN, { simulate: Ink.simulated(st.p), live: st.live });
+}
 function inkPath(st, mr, tops) {
   const pts = strokeAbs(st, mr, tops); if (!pts) return '';
-  const pal = st.k === 'hl' ? HL_VARS : PEN_VARS;
-  if (st.k === 'hl') return `<path d="M${pts.map(q => q.x.toFixed(1) + ',' + q.y.toFixed(1)).join('L')}" fill="none" stroke="${pal[st.c] || pal[1]}" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" opacity=".38" data-s="${esc(st.id)}"/>`;
-  return `<path d="${outline(pts)}" fill="${pal[st.c] || pal[1]}" data-s="${esc(st.id)}"/>`;
+  if (st.k === 'hl') return `<path d="${inkPathD(st, pts)}" fill="none" stroke="${Prefs.hex(st.c)}" stroke-width="${MARGIN_HL}" stroke-linecap="round" stroke-linejoin="round" opacity=".38" data-s="${esc(st.id)}"/>`;
+  return `<path d="${inkPathD(st, pts)}" fill="${PEN_VARS[st.c] || PEN_VARS[1]}" data-s="${esc(st.id)}"/>`;
 }
 function drawInk() {
   if (!S.book || getComputedStyle(margin).display === 'none') { inkSvg.innerHTML = ''; return; }
@@ -751,22 +761,29 @@ margin.addEventListener('pointerdown', e => {
   if (S.tool === 'erase') { S.mdrag = { erase: true, id: e.pointerId, removed: [] }; eraseInk(e.clientX, e.clientY); return; }
   const anchor = anchorFor(e.clientY); if (!anchor) return;
   const atop = anchor.getBoundingClientRect().top;
-  S.mdrag = { id: e.pointerId, a: +anchor.dataset.b, atop, mr, p: [], k: S.tool === 'hl' ? 'hl' : 'pen', c: S.color };
+  const k = S.tool === 'hl' ? 'hl' : 'pen';
+  S.mdrag = { id: e.pointerId, a: +anchor.dataset.b, atop, mr, p: [], live: [], k, c: k === 'hl' ? S.color : S.penColor };
+  // the stroke being drawn lives in one path element that is only re-shaped, never rebuilt
+  let lp = inkSvg.querySelector('#livePath'); if (!lp) { lp = document.createElementNS('http://www.w3.org/2000/svg', 'path'); lp.id = 'livePath'; inkSvg.appendChild(lp); }
+  if (k === 'hl') { lp.setAttribute('fill', 'none'); lp.setAttribute('stroke', Prefs.hex(S.mdrag.c)); lp.setAttribute('stroke-width', MARGIN_HL); lp.setAttribute('stroke-linecap', 'round'); lp.setAttribute('stroke-linejoin', 'round'); lp.setAttribute('opacity', '.38'); }
+  else { lp.setAttribute('fill', PEN_VARS[S.mdrag.c] || PEN_VARS[1]); lp.removeAttribute('stroke'); lp.removeAttribute('opacity'); }
+  lp.setAttribute('d', '');
   addPts(e);
 });
 function addPts(e) {
-  const d = S.mdrag; const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+  const d = S.mdrag; const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
   for (const ev of (evs.length ? evs : [e])) {
     const pr = ev.pointerType === 'pen' ? (ev.pressure || 0.5) : 0.5;
     d.p.push(Math.round((ev.clientX - d.mr.left) / d.mr.width * 1000), Math.round((ev.clientY - d.atop) / fsPx() * 100), Math.round(pr * 100));
+    d.live.push([ev.clientX - d.mr.left, ev.clientY - d.mr.top, pr]);
   }
+  d.pred = (e.getPredictedEvents ? e.getPredictedEvents() : []).slice(0, 2).map(ev => [ev.clientX - d.mr.left, ev.clientY - d.mr.top, d.live.length ? d.live[d.live.length - 1][2] : 0.5]);
   if (rafT) return;
   rafT = requestAnimationFrame(() => {
     rafT = null; if (!S.mdrag) return;
-    const { tops, mr } = blockTopsRel(); const lp = inkSvg.querySelector('#livePath');
-    const tmp = { id: 'live', a: d.a, p: d.p, k: d.k, c: d.c };
-    const html = inkPath(tmp, mr, tops);
-    if (lp) lp.outerHTML = html.replace('<path ', '<path id="livePath" ');
+    const lp = inkSvg.querySelector('#livePath'); if (!lp) return;
+    const pts = d.pred && d.pred.length ? d.live.concat(d.pred) : d.live;
+    lp.setAttribute('d', d.k === 'hl' ? Ink.linePath(pts) : Ink.penPath(pts, MARGIN_PEN, { simulate: Ink.simulated(d.p), live: true }));
   });
 }
 margin.addEventListener('pointermove', e => {
@@ -784,7 +801,7 @@ margin.addEventListener('pointerup', endInk); margin.addEventListener('pointerca
 function eraseInk(x, y) {
   const ink = S.ink[S.sec]; if (!ink) return;
   const { tops, mr } = blockTopsRel(); const lx = x - mr.left, ly = y - mr.top;
-  const hit = ink.st.filter(st => { const pts = strokeAbs(st, mr, tops); return pts && pts.some(q => Math.hypot(q.x - lx, q.y - ly) < 14); });
+  const hit = ink.st.filter(st => { const pts = strokeAbs(st, mr, tops); return pts && pts.some(q => Math.hypot(q.x - lx, q.y - ly) < 16); });
   if (!hit.length) return;
   const ids = new Set(hit.map(x => x.id)); ink.st = ink.st.filter(x => !ids.has(x.id)); S.mdrag.removed.push(...hit); drawInk(); rerenderBlocks(); saveInk(S.sec);
 }
@@ -793,9 +810,9 @@ function eraseInk(x, y) {
 function showInkSheet(b) {
   const ink = S.ink[S.sec]; const sts = ink ? ink.st.filter(s => s.a === b) : []; if (!sts.length) return;
   const W = 300, fs = 20; let minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
-  const paths = sts.map(st => { const pts = []; for (let i = 0; i < st.p.length; i += 3) { const x = st.p[i] / 1000 * W, y = st.p[i + 1] / 100 * fs; minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y); pts.push({ x, y, w: st.k === 'hl' ? 14 : Math.max(1.1, 2.6 * (0.35 + 1.3 * st.p[i + 2] / 100)) }); } return { st, pts }; });
+  const paths = sts.map(st => { const pts = []; for (let i = 0; i < st.p.length; i += 3) { const x = st.p[i] / 1000 * W, y = st.p[i + 1] / 100 * fs; minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y); pts.push({ x, y, p: Math.max(0.05, st.p[i + 2] / 100) }); } return { st, pts }; });
   const pad = 16, vb = `${minX - pad} ${minY - pad} ${maxX - minX + pad * 2} ${maxY - minY + pad * 2}`;
-  const body = paths.map(({ st, pts }) => st.k === 'hl' ? `<path d="M${pts.map(q => q.x.toFixed(1) + ',' + q.y.toFixed(1)).join('L')}" fill="none" stroke="${HL_VARS[st.c]}" stroke-width="14" stroke-linecap="round" opacity=".38"/>` : `<path d="${outline(pts)}" fill="${PEN_VARS[st.c]}"/>`).join('');
+  const body = paths.map(({ st, pts }) => st.k === 'hl' ? `<path d="${inkPathD(st, pts)}" fill="none" stroke="${Prefs.hex(st.c)}" stroke-width="${MARGIN_HL}" stroke-linecap="round" opacity=".38"/>` : `<path d="${inkPathD(st, pts)}" fill="${PEN_VARS[st.c] || PEN_VARS[1]}"/>`).join('');
   const sh = $('#sheet'); sh.innerHTML = `<div class="grab"></div><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px"><b>ما كتبته في الهامش هنا</b><button class="ib" id="shX" aria-label="إغلاق"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><svg viewBox="${vb}" role="img" aria-label="كتابة بخط اليد">${body}</svg>`;
   sh.hidden = false; $('#shX').onclick = () => { sh.hidden = true; };
 }
@@ -806,7 +823,7 @@ $('#dClose').onclick = () => { $('#drawer').hidden = true; };
 $('#rToc').onclick = () => openDrawer('الفهرس', S.book.sections.map((s, i) => `<button class="ditem" data-s="${i}" aria-current="${i === S.sec}">${esc(s.t)}<small>${ar(s.b.length)} فقرة</small></button>`).join(''), body => body.onclick = e => { const b = e.target.closest('[data-s]'); if (b) { $('#drawer').hidden = true; renderSection(+b.dataset.s, 0); } });
 $('#rNotes').onclick = () => {
   const hs = S.ann.hl.slice().sort((a, b) => a.s - b.s || a.b1 - b.b1 || a.o1 - b.o1);
-  const html = hs.length ? hs.map(h => `<button class="ditem" data-h="${esc(h.id)}"><small><span class="dot" style="display:inline-block;background:${HL_VARS[h.c]};vertical-align:middle;margin-inline-end:6px"></span>${esc(S.book.sections[h.s] ? S.book.sections[h.s].t : '')}</small>${esc(h.text || '')}${h.note ? `<small style="color:var(--ink)">${esc(h.note)}</small>` : ''}</button>`).join('') : '<p style="color:var(--muted);padding:12px">لم تظلّل شيئاً في هذا الكتاب بعد.</p>';
+  const html = hs.length ? hs.map(h => `<button class="ditem" data-h="${esc(h.id)}"><small><span class="dot" style="display:inline-block;background:${Prefs.hex(h.c)};vertical-align:middle;margin-inline-end:6px"></span>${esc(S.book.sections[h.s] ? S.book.sections[h.s].t : '')}</small>${esc(h.text || '')}${h.note ? `<small style="color:var(--ink)">${esc(h.note)}</small>` : ''}</button>`).join('') : '<p style="color:var(--muted);padding:12px">لم تظلّل شيئاً في هذا الكتاب بعد.</p>';
   openDrawer('حواشي هذا الكتاب', html, body => body.onclick = async e => { const b = e.target.closest('[data-h]'); if (!b) return; const h = S.ann.hl.find(x => x.id === b.dataset.h); if (!h) return; $('#drawer').hidden = true; await renderSection(h.s, h.b1); });
 };
 $('#rAa').onclick = () => {
@@ -818,13 +835,13 @@ $('#rAa').onclick = () => {
     <div class="setrow"><span>حجم الخط</span><div class="seg"><button data-fs="-1" aria-label="أصغر">أ−</button><button aria-pressed="true" disabled>${ar(SET.fs)}</button><button data-fs="1" aria-label="أكبر">أ+</button></div></div>
     <div class="setrow"><span>تباعد الأسطر</span>${seg('lh', [[1.8, 'ضيق'], [2, 'وسط'], [2.3, 'واسع']])}</div>
     <div class="setrow"><span>الهوامش</span>${seg('kmargin', [['n', 'ضيقة'], ['m', 'متوسطة'], ['w', 'واسعة']])}</div>
-    <div class="setrow"><span>مظهر التطبيق</span>${seg('theme', [['auto', 'تلقائي'], ['light', 'فاتح'], ['dark', 'داكن']])}</div>
+    <div class="setrow"><span>مظهر التطبيق</span>${seg('theme', [['auto', 'تلقائي'], ['light', 'نهاري'], ['dark', 'ليلي'], ['eink', 'حبر إلكتروني']])}</div>
     <div class="setrow"><span>طريقة القراءة</span>${seg('kmode', [['pages', 'صفحات'], ['scroll', 'تمرير مع الهامش']])}</div>
     <div class="setrow"><span>مربع الملاحظة بعد التظليل</span>${seg('autoNote', [['on', 'يفتح تلقائياً'], ['off', 'عند الطلب']])}</div>
     ${paged() ? '<p class="khelp">انقر طرف الصفحة أو اسحب بإصبعك لتقليبها، وانقر وسطها لإظهار الأدوات. القلم يظلّل ولا يقلّب.</p>' : `<div class="setrow"><span>جهة الهامش</span>${seg('mside', [['left', 'يسار'], ['right', 'يمين']])}</div><p class="khelp">في طريقة التمرير يظهر الهامش بجانب النص لتكتب فيه بالقلم.</p>`}`, body => body.onclick = e => {
     const f = e.target.closest('[data-fs]'); const k = e.target.closest('[data-k]');
     if (f) { SET.fs = Math.max(15, Math.min(30, SET.fs + +f.dataset.fs)); saveSet(); }
-    else if (k) { const v = k.dataset.v; SET[k.dataset.k] = k.dataset.k === 'lh' ? +v : v; saveSet(); }
+    else if (k) { const v = k.dataset.v; if (k.dataset.k === 'theme') setTheme(v); else { SET[k.dataset.k] = k.dataset.k === 'lh' ? +v : v; saveSet(); } }
     else return;
     $('#rAa').click(); relayout();
   });
@@ -839,39 +856,141 @@ async function renderNotes() {
   const items = [];
   for (const a of anns) {
     const b = byId[a.book]; if (!b) continue;
-    for (const h of (a.hl || [])) items.push({ h, b });
-    for (const n of (a.pn || [])) { const pi = b.pages ? b.pages.indexOf(n.k) : -1; if (pi < 0) continue; items.push({ b, pdf: true, k: n.k, pi, img: n.img, h: { id: n.id, c: n.ci != null && n.ci < 3 ? n.ci + 1 : 0, col: n.col, text: n.q || '', note: n.note, ts: n.ts } }); }
+    for (const h of (a.hl || [])) items.push({ h, b, cid: Prefs.cid(h.c) });
+    for (const n of (a.pn || [])) { const pi = b.pages ? b.pages.indexOf(n.k) : -1; if (pi < 0) continue; const cid = n.cid || Prefs.cid(n.col) || (n.ci != null && n.ci >= 0 ? 'c' + (n.ci + 1) : ''); items.push({ b, pdf: true, k: n.k, pi, img: n.img, cid, h: { id: n.id, c: cid, text: n.q || '', note: n.note, tp: n.tp, ts: n.ts } }); }
   }
   const counts = {}; items.forEach(x => { counts[x.b.id] = (counts[x.b.id] || 0) + 1; });
-  const cc = { 1: 0, 2: 0, 3: 0 }; items.forEach(x => { cc[x.h.c] = (cc[x.h.c] || 0) + 1; });
+  const cc = {}; items.forEach(x => { cc[x.cid] = (cc[x.cid] || 0) + 1; });
+  const tc = {}; items.forEach(x => { if (x.h.tp) tc[x.h.tp] = (tc[x.h.tp] || 0) + 1; });
+  if (S.nTopic && !Prefs.topic(S.nTopic)) S.nTopic = '';
   $('#nBooks').innerHTML = `<button class="frow" data-nb="all" aria-pressed="${S.nBook === 'all'}">كل الكتب<span class="n">${ar(items.length)}</span></button>` + books.filter(b => counts[b.id]).map(b => `<button class="frow" data-nb="${esc(b.id)}" aria-pressed="${S.nBook === b.id}">${esc(b.title)}<span class="n">${ar(counts[b.id])}</span></button>`).join('');
-  $('#nColors').innerHTML = [1, 2, 3].map(k => `<button class="frow" data-nc="${k}" aria-pressed="${S.nColor === k}"><span class="dot" style="background:${HL_VARS[k]}"></span>${HL_NAMES[k]}<span class="n">${ar(cc[k] || 0)}</span></button>`).join('');
-  let list = items.filter(x => (S.nBook === 'all' || x.b.id === S.nBook) && (!S.nColor || x.h.c === S.nColor) && (!S.nOnly || x.h.note));
+  $('#nColors').innerHTML = Prefs.colors().map(c => `<button class="frow" data-nc="${esc(c.id)}" aria-pressed="${S.nColor === c.id}"><span class="dot" style="background:${c.hex}"></span>${esc(c.name)}<span class="n">${ar(cc[c.id] || 0)}</span></button>`).join('');
+  const tps = Prefs.topics();
+  $('#nTopics').innerHTML = tps.length ? tps.map(t => `<button class="frow" data-nt="${esc(t.id)}" aria-pressed="${S.nTopic === t.id}"><span class="tpi" aria-hidden="true">#</span>${esc(t.name)}<span class="n">${ar(tc[t.id] || 0)}</span></button>`).join('') : '<p class="nhint">اربط اقتباساتك بموضوع من مربع الملاحظة بعد التظليل، وتظهر المواضيع هنا.</p>';
+  let list = items.filter(x => (S.nBook === 'all' || x.b.id === S.nBook) && (!S.nColor || x.cid === S.nColor) && (!S.nTopic || x.h.tp === S.nTopic) && (!S.nOnly || x.h.note));
   $('#nOnly').setAttribute('aria-pressed', !!S.nOnly);
   const q = S.nq.trim(); if (q) list = list.filter(x => ((x.h.note || '') + ' ' + (x.pdf ? '' : (x.h.text || ''))).includes(q));
   list.sort((a, b) => (b.h.ts || 0) - (a.h.ts || 0));
-  $('#nTitle').textContent = S.nBook === 'all' ? 'كل الحواشي' : (byId[S.nBook] ? byId[S.nBook].title : 'الحواشي');
+  $('#nTitle').textContent = S.nTopic && Prefs.topic(S.nTopic) ? 'موضوع: ' + Prefs.topic(S.nTopic).name : S.nBook === 'all' ? 'كل الحواشي' : (byId[S.nBook] ? byId[S.nBook].title : 'الحواشي');
   S.nList = list;
   const imgSrc = v => !v ? '' : (/^data:image\/jpeg;base64,/.test(v) ? v : (/^[a-z0-9]{32}$/.test(v) ? '/_blob/' + v : ''));
-  $('#nCards').innerHTML = list.length ? list.map((x, i) => `<article class="ncard"><div class="ref"><span class="dot" style="background:${x.pdf && x.h.col && /^#[0-9A-Fa-f]{6}$/.test(x.h.col) ? x.h.col : HL_VARS[x.h.c || 1]}"></span>${esc(x.b.title)}${x.pdf ? ' · صفحة ' + ar(x.pi + 1) : ''}</div>
+  $('#nCards').innerHTML = list.length ? list.map((x, i) => `<article class="ncard"><div class="ref"><span class="dot" style="background:${Prefs.hex(x.cid)}" title="${esc(Prefs.name(x.cid))}"></span>${esc(x.b.title)}${x.pdf ? ' · صفحة ' + ar(x.pi + 1) : ''}${x.h.tp && Prefs.topic(x.h.tp) ? `<button class="tpchip" data-tp="${esc(x.h.tp)}">#${esc(Prefs.topic(x.h.tp).name)}</button>` : ''}</div>
     ${x.pdf ? (imgSrc(x.img) ? `<img class="nimg" src="${imgSrc(x.img)}" alt="لقطة من الصفحة">` : '') : (u => `<img class="nimg" src="${u}"${snapWAttr(u)} alt="لقطة من المقطع المظلل">`)(textSnap(x.h.text || '', x.h.c, x.h.u, x.b.dir))}${x.h.note ? `<div class="note">${esc(x.h.note)}</div>` : ''}
     <div class="acts"><button class="btn" data-go="${i}">افتح في الكتاب</button><button class="btn ghost" data-cp="${i}">نسخ</button></div></article>`).join('') : `<p class="empty">${items.length ? 'لا حواشي تطابق هذه التصفية.' : 'لا حواشي بعد. افتح كتاباً وظلّل ما يهمك، وسيظهر هنا.'}</p>`;
 }
 $('#nBooks').addEventListener('click', e => { const b = e.target.closest('[data-nb]'); if (b) { S.nBook = b.dataset.nb; renderNotes(); } });
-$('#nColors').addEventListener('click', e => { const b = e.target.closest('[data-nc]'); if (b) { S.nColor = S.nColor === +b.dataset.nc ? 0 : +b.dataset.nc; renderNotes(); } });
+$('#nColors').addEventListener('click', e => { const b = e.target.closest('[data-nc]'); if (b) { S.nColor = S.nColor === b.dataset.nc ? '' : b.dataset.nc; renderNotes(); } });
+$('#nTopics').addEventListener('click', e => { const b = e.target.closest('[data-nt]'); if (b) { S.nTopic = S.nTopic === b.dataset.nt ? '' : b.dataset.nt; renderNotes(); } });
 $('#nOnly').addEventListener('click', () => { S.nOnly = !S.nOnly; renderNotes(); });
 $('#nq').addEventListener('input', e => { S.nq = e.target.value; clearTimeout(S.nqT); S.nqT = setTimeout(renderNotes, 200); });
 $('#nCards').addEventListener('click', async e => {
+  const tpb = e.target.closest('[data-tp]'); if (tpb) { S.nTopic = tpb.dataset.tp; S.nBook = 'all'; renderNotes(); return; }
   const g = e.target.closest('[data-go]'), c = e.target.closest('[data-cp]');
-  if (c) { const x = S.nList[+c.dataset.cp]; copyText((x.h.note || '') + '\n— ' + x.b.title + (x.pdf ? '، صفحة ' + ar(x.pi + 1) : '')); }
+  if (c) { const x = S.nList[+c.dataset.cp]; copyText([x.pdf ? '' : (x.h.text || ''), x.h.note || ''].filter(Boolean).join('\n') + '\n— ' + x.b.title + (x.pdf ? '، صفحة ' + ar(x.pi + 1) : '')); }
   if (g) { const x = S.nList[+g.dataset.go]; if (x.pdf) { await openBook(x.b); Pages.goToKey(x.k); return; } await openBook(x.b); if (S.book) await renderSection(x.h.s, x.h.b1); }
 });
 $('#copyAll').onclick = () => {
   const list = S.nList || []; if (!list.length) { toast('لا حواشي لنسخها'); return; }
   const groups = {}; list.forEach(x => { (groups[x.b.title] = groups[x.b.title] || []).push(x); });
-  const md = Object.entries(groups).map(([t, xs]) => `## ${t}\n\n` + xs.map(x => (x.h.note ? `${x.h.note}\n` : '') + `\n(${x.pdf ? 'صفحة ' + ar(x.pi + 1) : HL_NAMES[x.h.c]})`).join('\n\n')).join('\n\n');
+  const md = (S.nTopic && Prefs.topic(S.nTopic) ? `# ${Prefs.topic(S.nTopic).name}\n\n` : '') + Object.entries(groups).map(([t, xs]) => `## ${t}\n\n` + xs.map(x => [!x.pdf && x.h.text ? `> ${x.h.text}` : '', x.h.note || '', `(${[x.pdf ? 'صفحة ' + ar(x.pi + 1) : '', Prefs.name(x.cid)].filter(Boolean).join('، ')})`].filter(Boolean).join('\n')).join('\n\n')).join('\n\n');
   copyText(md);
 };
+
+
+// ================= SETTINGS =================
+const THEMES = [['auto', 'تلقائي', 'يتبع إعداد جهازك'], ['light', 'نهاري', 'ورق فاتح'], ['dark', 'ليلي', 'خلفية داكنة'], ['eink', 'حبر إلكتروني', 'أبيض وأسود، بلا ألوان ولا حركة']];
+const THEME_ICON = {
+  auto: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path class="fillp" d="M12 4a8 8 0 0 1 0 16z"/></svg>',
+  light: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>',
+  dark: '<svg viewBox="0 0 24 24"><path d="M19.5 14.6A8 8 0 0 1 9.4 4.5a8 8 0 1 0 10.1 10.1z"/></svg>',
+  eink: '<svg viewBox="0 0 24 24"><rect x="5" y="2.8" width="14" height="18.4" rx="2"/><path d="M8.5 7.5h7M8.5 11h7M8.5 14.5h4.5"/></svg>',
+};
+function setTheme(v) {
+  SET.theme = v; saveSet(); themeQ();
+  snapCache.clear();
+  if (document.body.dataset.view === 'read' && S.book) rerenderBlocks();
+  if (document.body.dataset.view === 'notes') renderNotes();
+  if (document.body.dataset.view === 'settings') renderSettings();
+}
+function themeQ() { const b = $('#themeQ'); const t = THEMES.find(x => x[0] === SET.theme) || THEMES[0]; b.innerHTML = THEME_ICON[t[0]]; b.title = 'المظهر: ' + t[1]; b.setAttribute('aria-label', 'المظهر: ' + t[1] + '، اضغط للتبديل'); }
+$('#themeQ').onclick = () => { const order = THEMES.map(t => t[0]); const nx = order[(order.indexOf(SET.theme) + 1) % order.length]; setTheme(nx); toast('المظهر: ' + THEMES.find(t => t[0] === nx)[1]); };
+themeQ();
+
+async function renderSettings() {
+  const body = $('#settingsBody');
+  const colors = Prefs.colors(), topics = Prefs.topics();
+  // how many quotes use each colour and topic
+  let cc = {}, tc = {};
+  try { const anns = await Store.allAnns(); anns.forEach(a => { (a.hl || []).forEach(h => { const c = Prefs.cid(h.c); cc[c] = (cc[c] || 0) + 1; if (h.tp) tc[h.tp] = (tc[h.tp] || 0) + 1; }); (a.pn || []).forEach(n => { const c = n.cid || Prefs.cid(n.col); cc[c] = (cc[c] || 0) + 1; if (n.tp) tc[n.tp] = (tc[n.tp] || 0) + 1; }); }); } catch (e) { /* counts are optional */ }
+  if (document.body.dataset.view !== 'settings') return;
+  body.innerHTML = `
+  <section class="sset"><h2>المظهر</h2>
+    <div class="themes">${THEMES.map(([v, l, d]) => `<button class="thm thm-${v}" data-theme="${v}" aria-pressed="${SET.theme === v}"><span class="thmi">${THEME_ICON[v]}</span><b>${l}</b><small>${d}</small></button>`).join('')}</div>
+  </section>
+  <section class="sset"><h2>ألوان التظليل ومعانيها</h2>
+    <p class="shelp">كل لون له معنى تختاره، ويظهر في كل الكتب وملفات PDF وصفحة الحواشي. غيّر اللون أو اسمه، والتظليلات القديمة تتحدث معه.</p>
+    <div class="clist">${colors.map((c, i) => `<div class="crow" data-cid="${esc(c.id)}">
+      <label class="cpick" style="background:${c.hex}"><span class="sr">لون ${esc(c.name)}</span><input type="color" value="${c.hex}" data-ch="${esc(c.id)}"></label>
+      <input class="cname" type="text" value="${esc(c.name)}" data-cn="${esc(c.id)}" aria-label="معنى اللون" maxlength="60">
+      <span class="ccount">${ar(cc[c.id] || 0)} اقتباس</span>
+      <span class="cbtns"><button class="ib" data-up="${esc(c.id)}" aria-label="قدّمه" ${i === 0 ? 'disabled' : ''}><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button><button class="ib" data-down="${esc(c.id)}" aria-label="أخّره" ${i === colors.length - 1 ? 'disabled' : ''}><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button><button class="ib" data-cdel="${esc(c.id)}" aria-label="احذف اللون" ${colors.length <= 1 ? 'disabled' : ''}><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13"/></svg></button></span>
+    </div>`).join('')}</div>
+    <button class="btn ghost" id="cAdd">+ أضف لوناً</button>
+  </section>
+  <section class="sset"><h2>المواضيع</h2>
+    <p class="shelp">اربط اقتباسات من كتب مختلفة بموضوع واحد. تختار الموضوع من مربع الملاحظة بعد التظليل، وتلقى كل اقتباساته في الحواشي.</p>
+    <form class="tadd" id="tAdd"><input type="text" id="tName" placeholder="اسم موضوع جديد، مثل: الحرية أو العقد الاجتماعي" maxlength="60" aria-label="اسم الموضوع"><button class="btn" type="submit">أضف</button></form>
+    <div class="tlist">${topics.length ? topics.map(t => `<div class="trow" data-tid="${esc(t.id)}">
+      <span class="tpi" aria-hidden="true">#</span><input class="tname" type="text" value="${esc(t.name)}" data-tn="${esc(t.id)}" aria-label="اسم الموضوع" maxlength="60">
+      <button class="tcount" data-topen="${esc(t.id)}">${ar(tc[t.id] || 0)} اقتباس ←</button>
+      <button class="ib" data-tdel="${esc(t.id)}" aria-label="احذف الموضوع"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13"/></svg></button>
+    </div>`).join('') : '<p class="sempty">لا مواضيع بعد.</p>'}</div>
+  </section>
+  <section class="sset"><h2>القراءة والكتابة</h2>
+    <div class="setrow"><span>مربع الملاحظة بعد التظليل</span><div class="seg" id="sAuto"><button data-a="on" aria-pressed="${autoNote()}">يفتح تلقائياً</button><button data-a="off" aria-pressed="${!autoNote()}">عند الطلب</button></div></div>
+    <p class="shelp">خط القراءة وحجمه ولون الصفحة تجدها داخل القارئ من زر «Aa».</p>
+  </section>
+  <section class="sset"><h2>الحساب والمزامنة</h2>
+    <div class="setrow"><span>${Store.user ? 'مسجّل باسم ' + esc(Store.user.email || '') : 'غير مسجّل، وبياناتك على هذا الجهاز فقط'}</span><button class="btn ghost" id="sAcc">${Store.user ? 'الحساب' : 'سجّل دخولك'}</button></div>
+  </section>`;
+}
+let colorT = {};
+$('#settingsBody').addEventListener('click', async e => {
+  const th = e.target.closest('[data-theme]'); if (th) { setTheme(th.dataset.theme); return; }
+  const up = e.target.closest('[data-up]'), dn = e.target.closest('[data-down]');
+  if (up) { Prefs.moveColor(up.dataset.up, -1); renderSettings(); return; }
+  if (dn) { Prefs.moveColor(dn.dataset.down, 1); renderSettings(); return; }
+  const cd = e.target.closest('[data-cdel]');
+  if (cd) { const c = Prefs.color(cd.dataset.cdel); const ok = await confirmBox('حذف لون «' + c.name + '»؟', 'التظليلات اللي بهذا اللون تبقى، لكن تظهر رمادية بدون معنى. تقدر تغيّر لونها من الكتاب.', 'احذف اللون', true); if (ok) { Prefs.removeColor(c.id); renderSettings(); } return; }
+  if (e.target.closest('#cAdd')) { const pal = ['#F28C28', '#14A3A3', '#D6457A', '#6B7A8F', '#A0522D', '#3D9970']; const used = new Set(Prefs.colors().map(c => c.hex.toUpperCase())); const hx = pal.find(p => !used.has(p)) || '#F28C28'; Prefs.addColor(hx, 'لون جديد'); await renderSettings(); const last = $$('#settingsBody .cname').pop(); if (last) { last.focus(); last.select(); } return; }
+  const td = e.target.closest('[data-tdel]');
+  if (td) { const t = Prefs.topic(td.dataset.tdel); if (!t) return; const ok = await confirmBox('حذف موضوع «' + t.name + '»؟', 'الاقتباسات نفسها تبقى، بس ما تعود مربوطة بهذا الموضوع.', 'احذف الموضوع', true); if (ok) { Prefs.removeTopic(t.id); renderSettings(); } return; }
+  const to = e.target.closest('[data-topen]'); if (to) { S.nTopic = to.dataset.topen; S.nBook = 'all'; S.nColor = ''; location.hash = 'notes'; return; }
+  const sa = e.target.closest('#sAuto [data-a]'); if (sa) { SET.autoNote = sa.dataset.a; saveSet(); $$('#sAuto button').forEach(x => x.setAttribute('aria-pressed', x === sa)); return; }
+  if (e.target.closest('#sAcc')) { if (Store.canSync) accountBox(); else toast('المزامنة غير متاحة هنا'); }
+});
+$('#settingsBody').addEventListener('input', e => {
+  const ch = e.target.closest('[data-ch]');
+  if (ch) { const id = ch.dataset.ch; ch.parentElement.style.background = ch.value; clearTimeout(colorT[id]); colorT[id] = setTimeout(() => { Prefs.updateColor(id, { hex: ch.value }); snapCache.clear(); }, 250); }
+});
+$('#settingsBody').addEventListener('change', e => {
+  const cn = e.target.closest('[data-cn]'); if (cn) { if (cn.value.trim()) Prefs.updateColor(cn.dataset.cn, { name: cn.value }); else cn.value = Prefs.name(cn.dataset.cn); return; }
+  const tn = e.target.closest('[data-tn]'); if (tn) { if (tn.value.trim()) Prefs.renameTopic(tn.dataset.tn, tn.value); else tn.value = (Prefs.topic(tn.dataset.tn) || {}).name || ''; }
+});
+$('#settingsBody').addEventListener('submit', e => {
+  if (e.target.id !== 'tAdd') return; e.preventDefault();
+  const v = $('#tName').value.trim(); if (!v) return;
+  Prefs.addTopic(v); toast('أُضيف الموضوع «' + v + '»'); renderSettings();
+});
+$('#settingsBody').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.cname,.tname')) { e.preventDefault(); e.target.blur(); } });
+// colours or topics changed here or on another device
+Prefs.onChange(() => {
+  snapCache.clear();
+  const v = document.body.dataset.view;
+  if (v === 'read' && S.book) { renderColors(); rerenderBlocks(); drawInk(); }
+  if (v === 'notes') renderNotes();
+  if (v === 'pages' && window.Pages && Pages.refresh) Pages.refresh();
+});
 
 // ================= API for pages.js =================
 const metaTimers = {};
@@ -890,6 +1009,7 @@ window.App = {
   Pages.init();
   route();
   await Store.init();
+  Prefs.init();
   Store.onLibrary(list => { S.lib = list.filter(b => b && b.id && b.type === 'book'); const v = document.body.dataset.view; if (v === 'library') renderLibrary(); else if (v === 'notes') renderNotes(); });
 })();
 }

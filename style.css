@@ -133,9 +133,9 @@ body.mside-right .page{direction:ltr}body.mside-right .page>*{direction:rtl}
 .text h3.b{font-family:var(--display);font-weight:900;font-size:1.25em;line-height:1.35;margin:.6em 0 .4em}
 .text blockquote.b{margin-inline:1.2em 0;color:var(--muted)}
 .text mark{color:inherit;border-radius:3px;padding:.06em 0;-webkit-box-decoration-break:clone;box-decoration-break:clone}
-.text mark.k1{background:var(--h1)}.text mark.k2{background:var(--h2)}.text mark.k3{background:var(--h3)}
+.text mark.hlm{background:var(--hb)}
 .text mark.u{background:none;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:.32em}
-.text mark.u.k1{text-decoration-color:var(--c1)}.text mark.u.k2{text-decoration-color:var(--c2)}.text mark.u.k3{text-decoration-color:var(--c3)}
+.text mark.hlm.u{background:none;text-decoration-color:var(--hc)}
 .text mark.live{outline:1.5px dashed var(--ink);outline-offset:1px}
 .text .hasnote{position:relative}
 .text sup.nb{display:inline-flex;width:18px;height:18px;border-radius:99px;background:var(--ink);color:var(--bg);font:700 10px/1 var(--sans);align-items:center;justify-content:center;margin-inline-start:3px;vertical-align:super}
@@ -277,3 +277,69 @@ body.mside-right .page{direction:ltr}body.mside-right .page>*{direction:rtl}
 #reader.paged #rLeft{display:none}
 #tools::-webkit-scrollbar{display:none}#tools{scrollbar-width:none}
 .authf{display:flex;flex-direction:column;gap:12px;margin:0}.authmsg{min-height:1.7em;font-size:14px;color:var(--c3)!important}.authmsg.ok{color:var(--muted)!important}
+
+/* ---------- tool icons ---------- */
+.ib svg .tip{fill:var(--tipc,currentColor);stroke:var(--tipc,currentColor);stroke-width:1}
+.ib svg .tipl{stroke:var(--tipc,currentColor);stroke-width:2.6}
+.ib svg .fillp{fill:currentColor;stroke:none;opacity:.22}
+.ib[aria-pressed=true] svg .fillp{opacity:.35}
+[data-tool] svg{width:23px;height:23px}
+.tabs{align-items:center}
+.themeq{margin-inline-start:auto;width:44px;height:44px;border:1.5px solid var(--line)}
+
+/* ---------- note box: topic ---------- */
+.nbtp{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.nbtp label{font-size:13px;color:var(--muted)}
+.nbtp select,.nbtp input{flex:1;min-width:140px;height:40px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font-size:15px;padding:0 10px}
+.nbtp select:focus,.nbtp input:focus{border-color:var(--ink);outline:none}
+
+/* ---------- notes: topics ---------- */
+.tpi{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:6px;background:var(--surface);color:var(--muted);font-weight:700;font-size:13px;flex:none}
+.nhint{margin:0;padding:4px 12px;color:var(--muted);font-size:13px;line-height:1.7}
+.tpchip{margin-inline-start:8px;border:1.5px solid var(--line);background:transparent;border-radius:999px;padding:2px 10px;font-size:12px;color:inherit;min-height:28px}
+
+/* ---------- settings page ---------- */
+body:not([data-view=settings]) #settingsView{display:none}
+.settings{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:12px;padding:8px 0 60px}
+.sset{border:1.5px solid var(--line);border-radius:20px;padding:18px 18px 14px;display:flex;flex-direction:column;gap:12px}
+.sset h2{margin:0;font-family:var(--display);font-weight:900;font-size:22px}
+.shelp{margin:0;color:var(--muted);font-size:14px;line-height:1.8}
+.sempty{margin:0;color:var(--muted);font-size:14px}
+.themes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.thm{border:1.5px solid var(--line);border-radius:16px;background:transparent;color:inherit;padding:12px 8px;display:flex;flex-direction:column;align-items:center;gap:4px;min-height:44px;text-align:center}
+.thm b{font-size:15px}.thm small{font-size:12px;color:var(--muted);line-height:1.5}
+.thm[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--ink)}
+.thmi svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.thmi svg .fillp,.themeq svg .fillp{fill:currentColor;stroke:none}
+.themeq svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.clist,.tlist{display:flex;flex-direction:column;gap:6px}
+.crow,.trow{display:flex;align-items:center;gap:8px;padding:6px;border-radius:14px;background:var(--surface)}
+.cpick{position:relative;width:40px;height:40px;border-radius:999px;flex:none;box-shadow:inset 0 0 0 1.5px rgba(0,0,0,.12);overflow:hidden;cursor:pointer}
+.cpick input{position:absolute;inset:-8px;width:calc(100% + 16px);height:calc(100% + 16px);opacity:0;cursor:pointer}
+.cname,.tname{flex:1;min-width:0;height:40px;border:1.5px solid transparent;border-radius:10px;background:transparent;color:var(--ink);font-size:16px;padding:0 10px}
+.cname:hover,.tname:hover{border-color:var(--line)}
+.cname:focus,.tname:focus{border-color:var(--ink);background:var(--bg);outline:none}
+.ccount{font-size:13px;color:var(--muted);white-space:nowrap}
+.cbtns{display:flex}
+.cbtns .ib,.trow .ib{width:38px;height:38px}
+.cbtns .ib svg,.trow .ib svg{width:18px;height:18px}
+.tcount{border:0;background:transparent;color:var(--muted);font-size:13px;white-space:nowrap;min-height:38px;padding:0 6px}
+.tcount:hover{color:var(--ink)}
+.tadd{display:flex;gap:8px;margin:0}
+.tadd input{flex:1;min-width:0;height:44px;border:1.5px solid var(--line);border-radius:999px;background:var(--bg);color:var(--ink);font-size:15px;padding:0 16px}
+.tadd input:focus{border-color:var(--ink);outline:none}
+.sset .setrow{border:0;padding:4px 0}
+@media (max-width:640px){.themes{grid-template-columns:repeat(2,minmax(0,1fr))}.ccount{display:none}.sset{padding:14px 12px 10px}}
+
+/* ---------- e-ink reading mode: paper white, pure black, no colour, no motion ---------- */
+:root[data-theme=eink]{--bg:#F2F1EC;--surface:#E6E4DD;--ink:#000;--muted:#3A3A38;--line:#9C9A93;--soft:#6E6C66;--c1:#000;--c2:#000;--c3:#000;--ok:#000;--h1:#D2D0CA;--h2:#D2D0CA;--h3:#D2D0CA;color-scheme:light}
+:root[data-theme=eink] #reader,:root[data-theme=eink] #reader[data-kt]{--bg:#F2F1EC;--surface:#E6E4DD;--ink:#000;--muted:#3A3A38;--line:#9C9A93;--soft:#6E6C66}
+:root[data-theme=eink] *,:root[data-theme=eink] *::before,:root[data-theme=eink] *::after{transition:none!important;animation:none!important;box-shadow:none!important;text-shadow:none!important;scroll-behavior:auto!important}
+:root[data-theme=eink] body{-webkit-font-smoothing:auto;font-weight:500}
+:root[data-theme=eink] .text{color:#000;font-weight:500}
+:root[data-theme=eink] img,:root[data-theme=eink] canvas,:root[data-theme=eink] .pink,:root[data-theme=eink] .cover,:root[data-theme=eink] .nimg,:root[data-theme=eink] .nbimg,:root[data-theme=eink] .dot{filter:grayscale(1) contrast(1.15)}
+:root[data-theme=eink] .text mark.hlm{border-bottom:1.5px solid #000;border-radius:0}
+:root[data-theme=eink] .text mark.hlm.u{border-bottom:0;text-decoration-color:#000}
+:root[data-theme=eink] .btn,:root[data-theme=eink] .chip,:root[data-theme=eink] .tab,:root[data-theme=eink] .sset,:root[data-theme=eink] .nbox,:root[data-theme=eink] .book{border-color:#000}
+:root[data-theme=eink] .nbox,:root[data-theme=eink] .pop,:root[data-theme=eink] .drawer,:root[data-theme=eink] .mbox{border:1.5px solid #000}
+:root[data-theme=eink] .sync.on i,:root[data-theme=eink] .sync.local i{background:#000}

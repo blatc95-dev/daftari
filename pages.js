@@ -9,13 +9,16 @@
   if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdf.worker.min.js';
 
   const PEN = ['#0D0D0D', '#1E5BD6', '#E2462C', '#2E9E5B', '#8A5CF6'];
-  const HL = ['#F2D04B', '#7FB2FF', '#FF8C7A', '#7ED69A', '#C9A7FF'];
+  // highlighter colours (with their meanings) come from Prefs; a stroke keeps the colour id in cid
+  const hlColor = st => st.cid ? Prefs.hex(st.cid) : (Prefs.cid(st.c) ? Prefs.hex(st.c) : st.c);
+  const hlCid = st => st.cid || Prefs.cid(st.c);
+  const penSize = st => st.w * 1.15;
   const SIZES = { pen: [14, 24, 40], hl: [150, 220, 300] };
   const TPL = { plain: 'فارغة', lined: 'مسطّرة', grid: 'مربعات', dots: 'منقّطة' };
   const W = 10000;
 
   const P = { meta: null, pdf: null, aspect: 1.414, aspects: {}, zoom: 1, tool: 'pen', pc: 0, hc: 0, ps: 1, hs: 1, docs: {}, upd: {}, undo: [], redo: [], unsub: [], finger: false, rendered: new Map(), cur: 0 };
-  try { const s = JSON.parse(localStorage.getItem('maktaba.pages') || '{}'); Object.assign(P, { pc: s.pc || 0, hc: s.hc || 0, ps: s.ps ?? 1, hs: s.hs ?? 1, finger: !!s.finger, tool: s.tool || 'pen' }); } catch (e) { /* defaults */ }
+  try { const s = JSON.parse(localStorage.getItem('maktaba.pages') || '{}'); Object.assign(P, { pc: s.pc || 0, hc: typeof s.hc === 'string' ? s.hc : 'c' + ((s.hc || 0) + 1), ps: s.ps ?? 1, hs: s.hs ?? 1, finger: !!s.finger, tool: s.tool || 'pen' }); } catch (e) { /* defaults */ }
   const saveTools = () => { try { localStorage.setItem('maktaba.pages', JSON.stringify({ pc: P.pc, hc: P.hc, ps: P.ps, hs: P.hs, finger: P.finger, tool: P.tool })); } catch (e) { /* ignore */ } };
 
   const el = {};
@@ -137,7 +140,7 @@
   // notes written on highlights are also listed in the book's annotation doc, for the notes page
   function syncIndex(k) {
     if (!P.ann) return;
-    const notes = P.docs[k].st.filter(x => x.note).map(x => ({ id: x.id, k, note: x.note, img: x.img || null, col: x.c, ci: HL.indexOf(x.c), ts: x.ts || now() }));
+    const notes = P.docs[k].st.filter(x => x.note || x.tp).map(x => ({ id: x.id, k, note: x.note || '', img: x.img || null, col: x.t === 'hl' ? hlColor(x) : x.c, cid: x.t === 'hl' ? hlCid(x) : '', tp: x.tp || undefined, ts: x.ts || now() }));
     const old = P.ann.pn || []; const pn = old.filter(x => x.k !== k).concat(notes);
     if (JSON.stringify(pn) === JSON.stringify(old)) return;
     P.ann.pn = pn; saveAnnDoc(800);
@@ -173,10 +176,9 @@
     } catch (e) { return ''; }
   }
   // a picture of the highlighted passage: the page crop plus the ink drawn on it
-  function strokePathD(st) {
-    const p = st.p; const pts = [];
-    for (let i = 0; i < p.length; i += 3) pts.push({ x: p[i], y: p[i + 1], w: st.t === 'hl' ? st.w : st.w * (0.45 + 1.1 * p[i + 2] / 100) });
-    return st.t === 'hl' ? 'M' + pts.map(q => q.x + ',' + q.y).join('L') : outline(pts);
+  function strokePathD(st, live) {
+    const pts = Ink.toPoints(st.p);
+    return st.t === 'hl' ? Ink.linePath(pts) : Ink.penPath(pts, penSize(st), { simulate: Ink.simulated(st.p), live });
   }
   function snapCanvas(k, st) {
     const pg = el.pgList.querySelector(`.pg[data-k="${CSS.escape(k)}"]`); if (!pg) return null;
@@ -201,7 +203,7 @@
     for (const x of all) {
       const xb = bboxOf(x); if (xb[2] < x1 || xb[0] > x2 || xb[3] < y1 || xb[1] > y2) continue;
       const path = new Path2D(strokePathD(x));
-      if (x.t === 'hl') { ctx.globalAlpha = 0.42; ctx.strokeStyle = x.c; ctx.lineWidth = x.w; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke(path); ctx.globalAlpha = 1; }
+      if (x.t === 'hl') { ctx.globalAlpha = 0.42; ctx.strokeStyle = hlColor(x); ctx.lineWidth = x.w; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke(path); ctx.globalAlpha = 1; }
       else { ctx.fillStyle = x.c; ctx.fill(path); }
     }
     ctx.restore();
@@ -233,13 +235,16 @@
     let snap = null;
     if (!st.img) snap = snapCanvas(k, st);
     const image = st.img ? imgSrc(st.img) : (snap ? snap.toDataURL('image/jpeg', 0.8) : '');
-    App.noteBox({ x, y, fresh, image, value: st.note, title: 'ملاحظة على صفحة ' + ar(idx + 1),
-      onSave: v => setStrokeNote(k, id, v, snap), onDelete: () => setStrokeNote(k, id, '') });
+    const nm = st.t === 'hl' ? Prefs.name(hlCid(st)) : '';
+    App.noteBox({ x, y, fresh, image, value: st.note, topic: st.tp, title: 'ملاحظة على صفحة ' + ar(idx + 1) + (nm ? ' · ' + nm : ''),
+      onSave: (v, ex) => setStrokeNote(k, id, v, snap, ex), onDelete: () => setStrokeNote(k, id, '') });
   }
-  async function setStrokeNote(k, id, v, snap) {
-    patchStroke(k, id, { note: v || undefined, q: undefined, ts: now() });
-    if (!v) return;
-    toast('حُفظت الملاحظة في الحواشي');
+  async function setStrokeNote(k, id, v, snap, ex) {
+    const old = P.docs[k].st.find(z => z.id === id) || {};
+    const tp = ex ? (ex.topic || undefined) : old.tp;
+    patchStroke(k, id, { note: v || undefined, tp, q: undefined, ts: now() });
+    if (!v && !tp) return;
+    toast(tp && Prefs.topic(tp) ? 'حُفظت في الحواشي، ضمن «' + Prefs.topic(tp).name + '»' : 'حُفظت الملاحظة في الحواشي');
     const cur = P.docs[k].st.find(z => z.id === id); if (!cur || cur.img) return;
     const c = snap || snapCanvas(k, cur); if (!c) return;
     const img = await saveSnap(c); if (img) patchStroke(k, id, { img });
@@ -247,30 +252,25 @@
   function goToKey(k) { requestAnimationFrame(() => requestAnimationFrame(() => { const i = P.meta ? P.meta.pages.indexOf(k) : -1; if (i >= 0) scrollToPage(i, 0); })); }
 
   // ---------- drawing ----------
-  function outline(pts) {
-    if (pts.length === 1) { const p = pts[0], r = Math.max(4, p.w / 2); return `M${p.x - r},${p.y}a${r},${r} 0 1,0 ${r * 2},0a${r},${r} 0 1,0 ${-r * 2},0`; }
-    const sm = pts.map((p, i) => { const a = pts[Math.max(0, i - 1)], c = pts[Math.min(pts.length - 1, i + 1)]; return { x: (a.x + 2 * p.x + c.x) / 4, y: (a.y + 2 * p.y + c.y) / 4, w: p.w }; });
-    const L = [], R = [];
-    for (let i = 0; i < sm.length; i++) {
-      const a = sm[Math.max(0, i - 1)], c = sm[Math.min(sm.length - 1, i + 1)];
-      let dx = c.x - a.x, dy = c.y - a.y; const len = Math.hypot(dx, dy) || 1; dx /= len; dy /= len;
-      const hw = sm[i].w / 2; L.push((sm[i].x - dy * hw).toFixed(0) + ',' + (sm[i].y + dx * hw).toFixed(0)); R.push((sm[i].x + dy * hw).toFixed(0) + ',' + (sm[i].y - dx * hw).toFixed(0));
-    }
-    const e = sm[sm.length - 1], s = sm[0];
-    return 'M' + L.join('L') + `A${(e.w / 2).toFixed(0)},${(e.w / 2).toFixed(0)} 0 0,1 ` + R.reverse().join('L') + `A${(s.w / 2).toFixed(0)},${(s.w / 2).toFixed(0)} 0 0,1 ${L[0]}Z`;
+  function strokeSvg(st) {
+    const idA = ` data-s="${esc(st.id)}"`;
+    if (st.t === 'hl') return `<path${idA} d="${strokePathD(st)}" fill="none" stroke="${esc(hlColor(st))}" stroke-width="${st.w}" stroke-linecap="round" stroke-linejoin="round" opacity=".42"/>`;
+    return `<path${idA} d="${strokePathD(st)}" fill="${esc(st.c)}"/>`;
   }
-  function strokeSvg(st, live) {
-    const p = st.p; const pts = [];
-    for (let i = 0; i < p.length; i += 3) pts.push({ x: p[i], y: p[i + 1], w: st.t === 'hl' ? st.w : st.w * (0.45 + 1.1 * p[i + 2] / 100) });
-    const idA = live ? ' id="pgLive"' : ` data-s="${esc(st.id)}"`;
-    if (st.t === 'hl') return `<path${idA} d="M${pts.map(q => q.x + ',' + q.y).join('L')}" fill="none" stroke="${esc(st.c)}" stroke-width="${st.w}" stroke-linecap="round" stroke-linejoin="round" opacity=".42"/>`;
-    return `<path${idA} d="${outline(pts)}" fill="${esc(st.c)}"/>`;
+  // the stroke being drawn: one path element that is re-shaped each frame, never rebuilt
+  function livePath(pg, st) {
+    const svg = pg.querySelector('.pink'); let lp = svg.querySelector('#pgLive');
+    if (!lp) { lp = document.createElementNS('http://www.w3.org/2000/svg', 'path'); lp.id = 'pgLive'; svg.appendChild(lp); }
+    if (st.t === 'hl') { lp.setAttribute('fill', 'none'); lp.setAttribute('stroke', hlColor(st)); lp.setAttribute('stroke-width', st.w); lp.setAttribute('stroke-linecap', 'round'); lp.setAttribute('stroke-linejoin', 'round'); lp.setAttribute('opacity', '.42'); }
+    else { lp.setAttribute('fill', st.c); lp.removeAttribute('stroke'); lp.removeAttribute('opacity'); }
+    lp.setAttribute('d', '');
+    return lp;
   }
   function drawPage(k) {
     const pg = el.pgList.querySelector(`.pg[data-k="${CSS.escape(k)}"]`); if (!pg) return;
     const d = P.docs[k]; const svg = pg.querySelector('.pink');
     const hl = d.st.filter(s => s.t === 'hl'), pen = d.st.filter(s => s.t !== 'hl');
-    const mk = d.st.filter(s => s.note).map(s => { const bb = bboxOf(s); const x = Math.min(W - 140, bb[2] + 30), y = Math.max(140, bb[1] - 40); return `<g class="nmk" data-n="${esc(s.id)}" transform="translate(${x},${y})"><circle r="125" fill="#0D0D0D"/><path d="M-58,-38h116M-58,4h116M-58,46h70" stroke="#fff" stroke-width="20" stroke-linecap="round" fill="none"/></g>`; }).join('');
+    const mk = d.st.filter(s => s.note || s.tp).map(s => { const bb = bboxOf(s); const x = Math.min(W - 140, bb[2] + 30), y = Math.max(140, bb[1] - 40); return `<g class="nmk" data-n="${esc(s.id)}" transform="translate(${x},${y})"><circle r="125" fill="#0D0D0D"/><path d="M-58,-38h116M-58,4h116M-58,46h70" stroke="#fff" stroke-width="20" stroke-linecap="round" fill="none"/></g>`; }).join('');
     svg.innerHTML = hl.map(s => strokeSvg(s)).join('') + pen.map(s => strokeSvg(s)).join('') + mk;
   }
   const canDraw = e => e.pointerType === 'pen' || e.pointerType === 'mouse' || (P.finger && e.pointerType === 'touch');
@@ -288,18 +288,24 @@
     const r = pg.getBoundingClientRect(); const u = W / r.width;
     if (P.tool === 'erase') { P.drag = { erase: true, k, r, u, id: e.pointerId, removed: [] }; eraseAt(e); return; }
     const t = P.tool === 'hl' ? 'hl' : 'pen';
-    P.drag = { k, r, u, id: e.pointerId, st: { t, c: t === 'hl' ? HL[P.hc] : PEN[P.pc], w: SIZES[t][t === 'hl' ? P.hs : P.ps], p: [] }, pg };
+    if (t === 'hl' && !Prefs.colors().some(c => c.id === P.hc)) P.hc = Prefs.colors()[0].id;
+    const st = t === 'hl' ? { t, c: Prefs.hex(P.hc), cid: P.hc, w: SIZES.hl[P.hs], p: [] } : { t, c: PEN[P.pc], w: SIZES.pen[P.ps], p: [] };
+    P.drag = { k, r, u, id: e.pointerId, st, pg, pts: [], sim: e.pointerType !== 'pen' };
+    P.drag.lp = livePath(pg, st);
     addPts(e);
   }
   let raf = null;
   function addPts(e) {
     const d = P.drag; const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
-    for (const ev of (evs.length ? evs : [e])) d.st.p.push(...ptFrom(ev, d));
+    for (const ev of (evs.length ? evs : [e])) { const q = ptFrom(ev, d); d.st.p.push(q[0], q[1], q[2]); d.pts.push([q[0], q[1], Math.max(0.05, q[2] / 100)]); }
+    // predicted points hide the screen's lag; they are drawn but never saved
+    const pr = e.getPredictedEvents ? e.getPredictedEvents() : [];
+    d.pred = pr.slice(0, 2).map(ev => { const q = ptFrom(ev, d); return [q[0], q[1], d.pts.length ? d.pts[d.pts.length - 1][2] : 0.5]; });
     if (raf) return;
     raf = requestAnimationFrame(() => {
-      raf = null; if (!P.drag || P.drag.erase) return;
-      const svg = d.pg.querySelector('.pink'); const old = svg.querySelector('#pgLive'); const html = strokeSvg(d.st, true);
-      if (old) old.outerHTML = html; else svg.insertAdjacentHTML('beforeend', html);
+      raf = null; if (!P.drag || P.drag.erase || !d.lp) return;
+      const pts = d.pred && d.pred.length ? d.pts.concat(d.pred) : d.pts;
+      d.lp.setAttribute('d', d.st.t === 'hl' ? Ink.linePath(pts) : Ink.penPath(pts, penSize(d.st), { simulate: d.sim, live: true }));
     });
   }
   function onMove(e) { const d = P.drag; if (!d || d.id !== e.pointerId) return; e.preventDefault(); if (d.erase) eraseAt(e); else addPts(e); }
@@ -425,8 +431,12 @@
   // ---------- toolbar ----------
   function renderTools() {
     document.querySelectorAll('#pgTools [data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === P.tool));
-    const isHl = P.tool === 'hl', pal = isHl ? HL : PEN, ci = isHl ? P.hc : P.pc, si = isHl ? P.hs : P.ps;
-    el.pgColors.innerHTML = pal.map((c, i) => `<button class="sw" data-c="${i}" style="background:${c}" aria-label="لون ${ar(i + 1)}" aria-pressed="${i === ci}"></button>`).join('');
+    const isHl = P.tool === 'hl', si = isHl ? P.hs : P.ps;
+    if (isHl && !Prefs.colors().some(c => c.id === P.hc)) P.hc = Prefs.colors()[0].id;
+    el.pgColors.innerHTML = isHl
+      ? Prefs.colors().map(c => `<button class="sw" data-c="${esc(c.id)}" style="background:${c.hex}" aria-label="${esc(c.name)}" title="${esc(c.name)}" aria-pressed="${c.id === P.hc}"></button>`).join('')
+      : PEN.map((c, i) => `<button class="sw" data-c="${i}" style="background:${c}" aria-label="لون القلم ${ar(i + 1)}" aria-pressed="${i === P.pc}"></button>`).join('');
+    document.querySelectorAll('#pgTools [data-tool]').forEach(b => b.style.setProperty('--tipc', b.dataset.tool === 'hl' ? Prefs.hex(P.hc) : PEN[P.pc]));
     el.pgSizes.innerHTML = [0, 1, 2].map(i => `<button class="sz" data-z="${i}" aria-label="سماكة ${ar(i + 1)}" aria-pressed="${i === si}"><i style="width:${[5, 8, 12][i]}px;height:${[5, 8, 12][i]}px"></i></button>`).join('');
     const hide = P.tool === 'erase';
     el.pgColors.style.display = hide ? 'none' : ''; el.pgSizes.style.display = hide ? 'none' : '';
@@ -469,7 +479,7 @@
     let st = null; el.pgScroll.addEventListener('scroll', () => { if (st) return; st = setTimeout(() => { st = null; updPos(); }, 200); }, { passive: true });
     el.pgTools.addEventListener('click', e => {
       const t = e.target.closest('[data-tool]'); if (t) { P.tool = t.dataset.tool; saveTools(); renderTools(); return; }
-      const c = e.target.closest('[data-c]'); if (c) { if (P.tool === 'hl') P.hc = +c.dataset.c; else P.pc = +c.dataset.c; saveTools(); renderTools(); return; }
+      const c = e.target.closest('[data-c]'); if (c) { if (P.tool === 'hl') P.hc = c.dataset.c; else P.pc = +c.dataset.c; saveTools(); renderTools(); return; }
       const z = e.target.closest('[data-z]'); if (z) { if (P.tool === 'hl') P.hs = +z.dataset.z; else P.ps = +z.dataset.z; saveTools(); renderTools(); }
     });
     el.pgUndo.onclick = undo; el.pgRedo.onclick = redo;
@@ -485,5 +495,6 @@
   }
   function fingerUI() { const b = $('#pgFinger'); b.setAttribute('aria-pressed', P.finger); el.pgScroll.classList.toggle('fingerdraw', P.finger); }
 
-  window.Pages = { importPdf, newNotebook, open, close, init, TPL, goToKey };
+  function refresh() { if (!P.meta || !el.pgList) return; renderTools(); el.pgList.querySelectorAll('.pg').forEach(pg => { if (P.docs[pg.dataset.k]) drawPage(pg.dataset.k); }); }
+  window.Pages = { importPdf, newNotebook, open, close, init, refresh, TPL, goToKey };
 })();

@@ -1,6 +1,6 @@
 // دفتري: يحفظ ملفات التطبيق على الجهاز ليعمل بدون إنترنت.
 // عند تعديل أي ملف ارفع رقم الإصدار هنا حتى يحدّث المتصفح نسخته.
-const VERSION = 'daftari-v3';
+const VERSION = 'daftari-v4';
 const FILES = [
   "./",
   "app.js",
@@ -10,17 +10,20 @@ const FILES = [
   "fonts/ThmanyahSans-700.woff2",
   "fonts/ThmanyahSerifDisplay-900.woff2",
   "fonts/ThmanyahSerifText-400.woff2",
+  "freehand.js",
   "icons/apple-touch-icon.png",
   "icons/icon-192.png",
   "icons/icon-512.png",
   "icons/icon-maskable-512.png",
   "index.html",
+  "ink.js",
   "jszip.min.js",
   "manifest.webmanifest",
   "pages.js",
   "parse.js",
   "pdf.min.js",
   "pdf.worker.min.js",
+  "prefs.js",
   "standard_fonts/FoxitDingbats.pfb",
   "standard_fonts/FoxitFixed.pfb",
   "standard_fonts/FoxitFixedBold.pfb",

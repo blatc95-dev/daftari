@@ -29,6 +29,8 @@
   <nav class="tabs" aria-label="الأقسام">
     <a class="tab" href="#library" data-v="library">المكتبة</a>
     <a class="tab" href="#notes" data-v="notes">الحواشي</a>
+    <a class="tab" href="#settings" data-v="settings">الإعدادات</a>
+    <button class="ib themeq" id="themeQ" aria-label="تبديل المظهر" title="المظهر"></button>
   </nav>
 </header>
 
@@ -56,6 +58,7 @@
     <aside class="nfilter">
       <div class="ngroup"><h3>الكتب</h3><div id="nBooks"></div></div>
       <div class="ngroup"><h3>ماذا يعني اللون</h3><div id="nColors"></div></div>
+      <div class="ngroup"><h3>المواضيع</h3><div id="nTopics"></div></div>
       <button class="btn ghost" id="copyAll">انسخ الحواشي كنص</button>
     </aside>
     <section class="nlist">
@@ -63,6 +66,10 @@
       <div id="nCards" class="ncards"></div>
     </section>
   </div>
+</main>
+
+<main id="settingsView" class="view">
+  <div class="settings" id="settingsBody"></div>
 </main>
 </div>
 
@@ -74,10 +81,10 @@
       <div class="rtitle"><b id="rBook"></b><span id="rSec"></span></div>
     </div>
     <div class="tools" id="tools" role="toolbar" aria-label="أدوات القلم">
-      <button class="ib" data-tool="read" aria-label="قراءة فقط" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5"/></svg></button>
-      <button class="ib" data-tool="hl" aria-label="تظليل" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M14.5 4.5l5 5L10 19H5v-5z"/><path d="M4 22h16"/></svg></button>
-      <button class="ib" data-tool="pen" aria-label="قلم" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/></svg></button>
-      <button class="ib" data-tool="erase" aria-label="ممحاة" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M8 20h12"/><path d="M4.5 15.5l9-9a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8L11 19H8z"/></svg></button>
+      <button class="ib" data-tool="read" aria-label="قراءة وتحديد النص" title="قراءة وتحديد النص" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M5.5 3.8l12.6 6.9a.6.6 0 0 1-.1 1.1l-5.3 1.6-2.6 5a.6.6 0 0 1-1.1-.1z"/></svg></button>
+      <button class="ib" data-tool="hl" aria-label="قلم التظليل" title="قلم التظليل" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M9.6 15.9l-2.5-2.5 8.6-8.6a1.8 1.8 0 0 1 2.5 0l0 0a1.8 1.8 0 0 1 0 2.5z"/><path d="M7.1 13.4l-1.6 1.6v2.1l1.4 1.4h2.1l1.6-1.6"/><path class="tip" d="M5.5 17.1l-2 2.4h3.4l.7-.7z"/><path class="tipl" d="M12 20.5h8.5"/></svg></button>
+      <button class="ib" data-tool="pen" aria-label="القلم" title="القلم" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M15.2 4.6a2 2 0 0 1 2.8 0l1.4 1.4a2 2 0 0 1 0 2.8L9 19.2 4.3 20.4a.3.3 0 0 1-.4-.4L5.1 15.3z"/><path d="M13.6 6.2l4.2 4.2"/><path class="tip" d="M5.1 15.3l3.9 3.9-4.7 1.2a.3.3 0 0 1-.4-.4z"/></svg></button>
+      <button class="ib" data-tool="erase" aria-label="الممحاة" title="الممحاة" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M13.4 4.4a2 2 0 0 1 2.8 0l4.4 4.4a2 2 0 0 1 0 2.8L12.4 19.8H8.6L3.4 14.6a2 2 0 0 1 0-2.8z"/><path class="fillp" d="M3.4 14.6a2 2 0 0 1 0-2.8l4.4-4.4 7.2 7.2-5 5H8.6z"/><path d="M12.4 19.8h8.1"/></svg></button>
       <span class="colors" id="colors"></span>
       <span class="sep"></span>
       <button class="ib" id="undo" aria-label="تراجع"><svg viewBox="0 0 24 24"><path d="M15 7l4 4-4 4"/><path d="M19 11H9a5 5 0 0 0 0 10h2"/></svg></button>
@@ -121,9 +128,9 @@
       <div class="rtitle"><b id="pgTitle"></b><span id="pgPos"></span></div>
     </div>
     <div class="tools" id="pgTools" role="toolbar" aria-label="أدوات القلم">
-      <button class="ib" data-tool="pen" aria-label="قلم" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/></svg></button>
-      <button class="ib" data-tool="hl" aria-label="قلم تظليل" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M14.5 4.5l5 5L10 19H5v-5z"/><path d="M4 22h16"/></svg></button>
-      <button class="ib" data-tool="erase" aria-label="ممحاة" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M8 20h12"/><path d="M4.5 15.5l9-9a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8L11 19H8z"/></svg></button>
+      <button class="ib" data-tool="pen" aria-label="القلم" title="القلم" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M15.2 4.6a2 2 0 0 1 2.8 0l1.4 1.4a2 2 0 0 1 0 2.8L9 19.2 4.3 20.4a.3.3 0 0 1-.4-.4L5.1 15.3z"/><path d="M13.6 6.2l4.2 4.2"/><path class="tip" d="M5.1 15.3l3.9 3.9-4.7 1.2a.3.3 0 0 1-.4-.4z"/></svg></button>
+      <button class="ib" data-tool="hl" aria-label="قلم التظليل" title="قلم التظليل" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M9.6 15.9l-2.5-2.5 8.6-8.6a1.8 1.8 0 0 1 2.5 0l0 0a1.8 1.8 0 0 1 0 2.5z"/><path d="M7.1 13.4l-1.6 1.6v2.1l1.4 1.4h2.1l1.6-1.6"/><path class="tip" d="M5.5 17.1l-2 2.4h3.4l.7-.7z"/><path class="tipl" d="M12 20.5h8.5"/></svg></button>
+      <button class="ib" data-tool="erase" aria-label="الممحاة" title="الممحاة" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M13.4 4.4a2 2 0 0 1 2.8 0l4.4 4.4a2 2 0 0 1 0 2.8L12.4 19.8H8.6L3.4 14.6a2 2 0 0 1 0-2.8z"/><path class="fillp" d="M3.4 14.6a2 2 0 0 1 0-2.8l4.4-4.4 7.2 7.2-5 5H8.6z"/><path d="M12.4 19.8h8.1"/></svg></button>
       <span class="colors" id="pgColors"></span>
       <span class="sizes" id="pgSizes"></span>
       <span class="sep"></span>
@@ -152,6 +159,9 @@
 <script src="supabase.js"></script>
 <script src="config.js"></script>
 <script src="store.js"></script>
+<script src="freehand.js"></script>
+<script src="ink.js"></script>
+<script src="prefs.js"></script>
 <script src="pages.js"></script>
 <script src="app.js"></script>
 <script>

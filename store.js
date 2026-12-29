@@ -313,6 +313,7 @@
 
   const Store = { init, onLibrary, saveMeta, putContent, getContent, deleteBook, loadAnn, saveAnn, loadInk, saveInk, watchDoc, allAnns, flushAll, iget, iput,
     putPdf, getPdf, loadPage, savePage, deleteDocs, uploadBlob, idelBook: id => idel('books', id), removeLocalMeta: async id => { const l = (await localList()).filter(x => x.id !== id); await saveLocalList(l); },
+    readDoc, saveDoc: (id, data, ms) => writeSoon(id, data, ms),
     signIn, signUp, signOut, get user() { return user; }, get canSync() { return !!sb; },
     get mode() { return mode; }, onMode: f => listeners.add(f), onError: null, onInfo: null };
   window.Store = Store;
