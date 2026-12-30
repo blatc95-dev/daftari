@@ -7,10 +7,21 @@ const ar = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
 const now = () => Date.now();
 const uidGen = () => Math.random().toString(36).slice(2, 10) + now().toString(36).slice(-4);
 // keep equal to VERSION in sw.js: the "load update" button compares the two
-const APP_VERSION = 'daftari-v13';
+const APP_VERSION = 'daftari-v14';
 window.APP_BUILD = APP_VERSION;
 // highlight colours and their meanings come from Prefs (editable in the settings page)
 const hlIds = () => Prefs.colors().map(c => c.id);
+// highlight styles: a marker band, a wavy line under the words, or a straight line under them.
+// Stored on the highlight's u: false (marker), true (straight), 'wave' (wavy), so older highlights keep working.
+const HSTYLES = [['mark', 'فسفوري'], ['wave', 'خط متعرج'], ['line', 'خط مستقيم']];
+const styleOf = u => u === 'wave' ? 'wave' : u ? 'line' : 'mark';
+const uOf = st => st === 'wave' ? 'wave' : st === 'line';
+const HS_ICON = {
+  mark: '<svg viewBox="0 0 24 24"><rect class="hsb" x="3" y="8" width="18" height="8" rx="2"/><path d="M6 12h12" opacity=".55"/></svg>',
+  wave: '<svg viewBox="0 0 24 24"><path d="M6 8h12" opacity=".45"/><path class="hsl" d="M3 16c1.5-2.6 3-2.6 4.5 0s3 2.6 4.5 0 3-2.6 4.5 0 3 2.6 4.5 0"/></svg>',
+  line: '<svg viewBox="0 0 24 24"><path d="M6 8h12" opacity=".45"/><path class="hsl" d="M3 16h18"/></svg>',
+};
+window.HS_ICON = HS_ICON; window.HSTYLES = HSTYLES;
 const firstColor = () => (Prefs.colors()[0] || { id: 'c1' }).id;
 const PEN_VARS = { 1: 'var(--ink)', 2: 'var(--c2)', 3: 'var(--c3)' };
 const COVERS = [['#0D0D0D', '#FFFFFF'], ['#1E5BD6', '#FFFFFF'], ['#E2462C', '#FFFFFF'], ['#F3F1EC', '#0D0D0D'], ['#2F2E2A', '#F3F1EA'], ['#9A7400', '#FFFFFF'], ['#E9E4D8', '#0D0D0D']];
@@ -412,7 +423,7 @@ function blockInner(i, nums, live) {
       const cover = rng.filter(r => r.a <= a && r.z >= z);
       if (!cover.length) { html += seg; continue; }
       const top = cover[cover.length - 1].h;
-      html += `<mark class="hlm${top.u ? ' u' : ''}${top === live ? ' live' : ''}" style="--hb:${Prefs.fill(top.c)};--hc:${Prefs.hex(top.c)}" data-h="${esc(top.id)}">${seg}</mark>`;
+      html += `<mark class="hlm${top.u === 'wave' ? ' w' : top.u ? ' u' : ''}${top === live ? ' live' : ''}" style="--hb:${Prefs.fill(top.c)};--hc:${Prefs.hex(top.c)}" data-h="${esc(top.id)}">${seg}</mark>`;
       const ends = cover.filter(r => r.h !== live && r.h.b2 === i && r.z === z && nums[r.h.id]);
       ends.forEach(r => { html += `<sup class="nb${r.h.note || r.h.tp || (r.h.ln && r.h.ln.length) ? ' full' : ''}" data-h="${esc(r.h.id)}">${ar(nums[r.h.id])}</sup>`; });
     }
@@ -567,12 +578,15 @@ function renderColors() {
   $('#colors').style.visibility = (S.tool === 'read' || S.tool === 'erase') ? 'hidden' : 'visible';
   // the chosen colour's meaning, always in view while highlighting; tap it for all of them
   const cm = $('#cMean'); cm.hidden = pen || S.tool === 'read' || S.tool === 'erase';
+  const hsEl = $('#hsty'); hsEl.hidden = S.tool !== 'hl';
+  hsEl.innerHTML = HSTYLES.map(([k, l]) => `<button class="hsb2" data-hsty="${k}" aria-label="${l}" title="${l}" aria-pressed="${(SET.hstyle || 'mark') === k}" style="--tipc:${Prefs.hex(S.color)}">${HS_ICON[k]}</button>`).join('');
   cm.innerHTML = `<i style="background:${Prefs.hex(S.color)}"></i>${esc(Prefs.name(S.color) || 'بدون معنى')}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>`;
   $$('#tools [data-tool]').forEach(b => b.style.setProperty('--tipc', b.dataset.tool === 'pen' && !paged() ? PEN_VARS[S.penColor] : Prefs.hex(S.color)));
 }
 function setTool(t) { S.tool = t; $$('#tools [data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === t)); renderColors(); tooling(); }
 function tooling() { $('#reader').classList.toggle('tooling', S.tool !== 'read' && (S.penSeen || matchMedia('(pointer:fine)').matches)); }
 $('#tools').addEventListener('click', e => { const b = e.target.closest('[data-tool]'); if (b) setTool(b.dataset.tool); const c = e.target.closest('.sw'); if (c) { if (S.tool === 'pen' && !paged()) S.penColor = +c.dataset.c; else S.color = c.dataset.c; renderColors(); } });
+$('#hsty').addEventListener('click', e => { const b = e.target.closest('[data-hsty]'); if (!b) return; SET.hstyle = b.dataset.hsty; saveSet(); renderColors(); toast(HSTYLES.find(x => x[0] === SET.hstyle)[1]); });
 $('#cMean').addEventListener('click', e => colorLegend(e.currentTarget, S.color, id => { S.color = id; renderColors(); }));
 
 // ---------- colour legend: every colour with its meaning, pick one ----------
@@ -702,7 +716,7 @@ text.addEventListener('pointermove', e => {
   rafT = requestAnimationFrame(() => {
     rafT = null; if (!S.drag || !d.moved) return;
     const [a, z] = order(d.start, d.last); const sn = snap(a.b, a.o, z.b, z.o);
-    const prev = d.live; d.live = { id: 'live', s: S.sec, ...sn, c: S.color, u: S.tool === 'pen' };
+    const prev = d.live; d.live = { id: 'live', s: S.sec, ...sn, c: S.color, u: S.tool === 'pen' ? true : uOf(SET.hstyle) };
     const lo = Math.min(sn.b1, prev ? prev.b1 : sn.b1), hi = Math.max(sn.b2, prev ? prev.b2 : sn.b2);
     rerenderBlocks(lo, hi, d.live);
   });
@@ -750,7 +764,7 @@ document.addEventListener('selectionchange', () => {
     pop.onclick = ev => {
       const b = ev.target.closest('[data-sel]'); if (!b) return;
       if (b.dataset.sel === 'copy') { copyText(String(sel)); hidePop(); return; }
-      const sn = snap(a.b, a.o, z.b, z.o); const h = Object.assign({ id: uidGen(), s: S.sec, c: b.dataset.sel, u: false, ts: now() }, sn); h.text = textOf(h);
+      const sn = snap(a.b, a.o, z.b, z.o); const h = Object.assign({ id: uidGen(), s: S.sec, c: b.dataset.sel, u: uOf(SET.hstyle), ts: now() }, sn); h.text = textOf(h);
       sel.removeAllRanges(); hidePop(); hlOp([h], []);
       if (autoNote()) openHlNote(h, rect.left + rect.width / 2, rect.bottom, true);
     };
@@ -842,7 +856,8 @@ function textSnap(text, c, u, dir) {
     const y = pad + i * lh + lh / 2, w = ctx.measureText(l).width, x = ctx.direction === 'rtl' ? Wd - pad : pad, left = ctx.direction === 'rtl' ? x - w : x;
     if (!u) { ctx.fillStyle = bgc; ctx.fillRect(left - 2, y - fs * 0.78, w + 4, fs * 1.56); }
     ctx.fillStyle = '#0D0D0D'; ctx.fillText(l, x, y);
-    if (u) { ctx.fillStyle = hx; ctx.fillRect(left, y + fs * 0.72, w, 2); }
+    if (u === 'wave') { ctx.strokeStyle = hx; ctx.lineWidth = 1.6; ctx.beginPath(); const yy = y + fs * 0.8; for (let px = 0; px <= w; px += 1) { const yv = yy + Math.sin(px / 4.2) * 2.2; if (px === 0) ctx.moveTo(left + px, yv); else ctx.lineTo(left + px, yv); } ctx.stroke(); }
+    else if (u) { ctx.fillStyle = hx; ctx.fillRect(left, y + fs * 0.72, w, 2.4); }
   });
   const url = cv.toDataURL('image/png'); snapCache.set(key, url); snapW.set(url, Wd); return url;
 }
@@ -884,11 +899,12 @@ function hidePop() { pop.hidden = true; pop.onclick = null; }
 function hidePopSoft() { if (!pop.hidden && !pop.querySelector('textarea')) hidePop(); }
 function showHlPop(h, x, y) {
   const html = `${Prefs.colors().map(c => `<button class="sw" data-k="${esc(c.id)}" style="background:${c.hex}" aria-label="${esc(c.name)}" title="${esc(c.name)}" aria-pressed="${Prefs.cid(h.c) === c.id}"></button>`).join('')}
-    <button class="t hi" data-a="note">${h.note ? 'الملاحظة' : 'ملاحظة'}</button><button class="t" data-a="u">${h.u ? 'تظليل' : 'تسطير'}</button><button class="t" data-a="copy">نسخ</button><button class="t" data-a="del">حذف</button>`;
+    <button class="t hi" data-a="note">${h.note ? 'الملاحظة' : 'ملاحظة'}</button><span class="hsp">${HSTYLES.map(([k, l]) => `<button class="hsb2" data-hs="${k}" aria-label="${l}" title="${l}" aria-pressed="${styleOf(h.u) === k}" style="--tipc:${Prefs.hex(h.c)}">${HS_ICON[k]}</button>`).join('')}</span><button class="t" data-a="copy">نسخ</button><button class="t" data-a="del">حذف</button>`;
   showPop(html, x, y);
   pop.onclick = e => {
     const k = e.target.closest('[data-k]'); const a = e.target.closest('[data-a]');
     if (k) { const old = Object.assign({}, h); const nw = Object.assign({}, h, { c: k.dataset.k }); hlOp([nw], [old]); hidePop(); return; }
+    const hs = e.target.closest('[data-hs]'); if (hs) { hlOp([Object.assign({}, h, { u: uOf(hs.dataset.hs) })], [h]); hidePop(); return; }
     if (!a) return;
     if (a.dataset.a === 'del') { hlOp([], [h]); hidePop(); }
     if (a.dataset.a === 'copy') { copyText(h.text || textOf(h)); hidePop(); }

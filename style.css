@@ -513,3 +513,17 @@ body{background:var(--app)}
 .nlinks .lk{border:0;background:var(--fill);color:var(--accent);min-width:30px;min-height:30px;border-radius:99px;font-weight:700;padding:0 8px}
 .ncard .acts .del{color:var(--c3)}
 .ncard.flash{box-shadow:0 0 0 3px var(--accent)}
+
+/* ---------- highlight styles: marker, wavy line, straight line ---------- */
+.text mark.hlm.w{background:none;text-decoration:underline wavy;text-decoration-color:var(--hc);text-decoration-thickness:1.6px;text-underline-offset:.36em;text-decoration-skip-ink:none}
+.text mark.hlm.u{text-decoration-thickness:2.4px;text-underline-offset:.34em;text-decoration-skip-ink:none}
+:root[data-theme=eink] .text mark.hlm.w{border-bottom:0;text-decoration-color:#000}
+.hsty{display:inline-flex;align-items:center;gap:2px;flex:none;padding:2px;border-radius:12px;background:var(--fill)}
+.hsty[hidden]{display:none}
+.hsb2{width:38px;height:34px;border:0;border-radius:9px;background:transparent;color:var(--ink);display:flex;align-items:center;justify-content:center;padding:0}
+.hsb2 svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.hsb2 .hsb{fill:var(--tipc,#E9C94A);stroke:none;opacity:.5}
+.hsb2 .hsl{stroke:var(--tipc,#E9C94A);stroke-width:2.4}
+.hsb2[aria-pressed=true]{background:var(--card,#fff);box-shadow:0 1px 2px #00000026}
+.pop .hsp{display:inline-flex;gap:2px;padding:2px;border-radius:10px;background:var(--fill)}
+.pop .hsb2{width:34px;height:32px}
