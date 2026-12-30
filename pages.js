@@ -1,5 +1,5 @@
 /* pages.js — page view for PDFs and notebooks: write anywhere on the page with the pencil */
-window.PAGES_BUILD = 'daftari-v17';
+window.PAGES_BUILD = 'daftari-v18';
 (function () {
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -15,12 +15,13 @@ window.PAGES_BUILD = 'daftari-v17';
   const hlCid = st => st.cid || Prefs.cid(st.c);
   const penSize = st => st.w * 1.15;
   const SIZES = { pen: [14, 24, 40], hl: [150, 220, 300] };
+  const ERASER = [7, 15, 30]; // eraser radius on screen, px
   const TPL = { plain: 'فارغة', lined: 'مسطّرة', grid: 'مربعات', dots: 'منقّطة' };
   const W = 10000;
 
   const P = { meta: null, pdf: null, aspect: 1.414, aspects: {}, zoom: 1, tool: 'pen', pc: 0, hc: 0, ps: 1, hs: 1, docs: {}, upd: {}, undo: [], redo: [], unsub: [], finger: false, rendered: new Map(), cur: 0 };
-  try { const s = JSON.parse(localStorage.getItem('maktaba.pages') || '{}'); Object.assign(P, { pc: s.pc || 0, hc: typeof s.hc === 'string' ? s.hc : 'c' + ((s.hc || 0) + 1), ps: s.ps ?? 1, hs: s.hs ?? 1, finger: false, tool: s.tool || 'pen' }); } catch (e) { /* defaults */ }
-  const saveTools = () => { try { localStorage.setItem('maktaba.pages', JSON.stringify({ pc: P.pc, hc: P.hc, ps: P.ps, hs: P.hs, finger: P.finger, tool: P.tool })); } catch (e) { /* ignore */ } };
+  try { const s = JSON.parse(localStorage.getItem('maktaba.pages') || '{}'); Object.assign(P, { es: [0, 1, 2].includes(s.es) ? s.es : 1, pc: s.pc || 0, hc: typeof s.hc === 'string' ? s.hc : 'c' + ((s.hc || 0) + 1), ps: s.ps ?? 1, hs: s.hs ?? 1, finger: false, tool: s.tool || 'pen' }); } catch (e) { /* defaults */ }
+  const saveTools = () => { try { localStorage.setItem('maktaba.pages', JSON.stringify({ es: P.es, pc: P.pc, hc: P.hc, ps: P.ps, hs: P.hs, finger: P.finger, tool: P.tool })); } catch (e) { /* ignore */ } };
 
   const el = {};
   function grab() { ['pager', 'pgScroll', 'pgList', 'pgTitle', 'pgPos', 'pgTools', 'pgColors', 'pgSizes', 'pgUndo', 'pgRedo', 'pgDrawer', 'pgDBody', 'pgBar'].forEach(id => { el[id] = document.getElementById(id); }); }
@@ -148,7 +149,8 @@ window.PAGES_BUILD = 'daftari-v17';
     if (!P.ann) return;
     // every highlight shows in the notes page, with or without a written note
     const old = P.ann.pn || []; const oldTs = new Map(old.map(x => [x.id, x.ts]));
-    const notes = P.docs[k].st.filter(x => x.t === 'hl' || x.note || x.tp).map(x => ({ id: x.id, k, note: x.note || '', img: x.img || null, col: x.t === 'hl' ? hlColor(x) : x.c, cid: x.t === 'hl' ? hlCid(x) : '', tp: x.tp || undefined, ln: x.ln && x.ln.length ? x.ln : undefined, y: topY(x), ts: x.ts || oldTs.get(x.id) || now() }));
+    const ids = new Set(P.docs[k].st.map(x => x.id));
+    const notes = P.docs[k].st.filter(x => (x.t === 'hl' || x.note || x.tp) && !(x.part && ids.has(x.part))).map(x => ({ id: x.id, k, note: x.note || '', img: x.img || null, col: x.t === 'hl' ? hlColor(x) : x.c, cid: x.t === 'hl' ? hlCid(x) : '', tp: x.tp || undefined, ln: x.ln && x.ln.length ? x.ln : undefined, y: topY(x), ts: x.ts || oldTs.get(x.id) || now() }));
     const pn = old.filter(x => x.k !== k).concat(notes);
     if (JSON.stringify(pn) === JSON.stringify(old)) return;
     const before = JSON.stringify(numbers());
@@ -325,7 +327,8 @@ window.PAGES_BUILD = 'daftari-v17';
     const d = P.docs[k]; const svg = pg.querySelector('.pink');
     const hl = d.st.filter(s => s.t === 'hl'), pen = d.st.filter(s => s.t !== 'hl');
     const nums = numbers();
-    const mk = d.st.filter(s => s.t === 'hl' || s.note || s.tp).map(s => {
+    const ids = new Set(d.st.map(s => s.id));
+    const mk = d.st.filter(s => (s.t === 'hl' || s.note || s.tp) && !(s.part && ids.has(s.part))).map(s => {
       const bb = bboxOf(s); const x = Math.min(W - 140, bb[2] + 40), y = Math.max(140, bb[1] - 30);
       const n = nums[s.id]; const full = s.note || s.tp || (s.ln && s.ln.length);
       const label = n ? ar(n) : '•';
@@ -346,7 +349,7 @@ window.PAGES_BUILD = 'daftari-v17';
     try { pg.setPointerCapture(e.pointerId); } catch (er) { /* ignore */ }
     const k = pg.dataset.k; if (!P.docs[k]) P.docs[k] = { st: [] };
     const r = pg.getBoundingClientRect(); const u = W / r.width;
-    if (P.tool === 'erase') { P.drag = { erase: true, k, r, u, id: e.pointerId, removed: [] }; eraseAt(e); return; }
+    if (P.tool === 'erase') { P.drag = { erase: true, k, r, u, id: e.pointerId, before: P.docs[k].st.slice(), touched: new Set(), changed: false }; erCursor(e); eraseAt(e); return; }
     const t = P.tool === 'hl' ? 'hl' : 'pen';
     if (t === 'hl' && !Prefs.colors().some(c => c.id === P.hc)) P.hc = Prefs.colors()[0].id;
     const st = t === 'hl' ? Object.assign({ t, c: Prefs.hex(P.hc), cid: P.hc, w: SIZES.hl[P.hs], p: [] }, {}) : { t, c: PEN[P.pc], w: SIZES.pen[P.ps], p: [] };
@@ -368,10 +371,10 @@ window.PAGES_BUILD = 'daftari-v17';
       d.lp.setAttribute('d', d.st.t === 'hl' ? Ink.linePath(pts) : Ink.penPath(pts, penSize(d.st), { simulate: d.sim, live: true }));
     });
   }
-  function onMove(e) { const d = P.drag; if (!d || d.id !== e.pointerId) return; e.preventDefault(); if (d.erase) eraseAt(e); else addPts(e); }
+  function onMove(e) { const d = P.drag; if (!d || d.id !== e.pointerId) return; e.preventDefault(); if (d.erase) { erCursor(e); eraseAt(e); } else addPts(e); }
   function onUp(e) {
     const d = P.drag; if (!d || d.id !== e.pointerId) return; P.drag = null;
-    if (d.erase) { if (d.removed.length) { const k = d.k, rem = d.removed; pushOp({ u: () => { P.docs[k].st = P.docs[k].st.concat(rem); drawPage(k); savePageInk(k); }, r: () => { const ids = new Set(rem.map(x => x.id)); P.docs[k].st = P.docs[k].st.filter(x => !ids.has(x.id)); drawPage(k); savePageInk(k); } }); } return; }
+    if (d.erase) { erCursor(null); endErase(d); return; }
     const live = d.pg.querySelector('#pgLive'); if (live) live.remove();
     if (d.st.p.length < 3) return;
     const st = Object.assign({ id: uid(), ts: now() }, d.st); const k = d.k;
@@ -401,13 +404,78 @@ window.PAGES_BUILD = 'daftari-v17';
     if (lastType !== 'touch' || P.finger) return;
     const path = e.target.closest('path[data-s]'); if (!path) return;
     const pg = path.closest('.pg'); const st = P.docs[pg.dataset.k] && P.docs[pg.dataset.k].st.find(z => z.id === path.dataset.s);
-    if (st && st.t === 'hl') openStrokeNote(pg.dataset.k, st.id, e.clientX, e.clientY, false);
+    if (st && st.t === 'hl') { const doc = P.docs[pg.dataset.k]; const id = st.part && doc.st.some(z => z.id === st.part) ? st.part : st.id; openStrokeNote(pg.dataset.k, id, e.clientX, e.clientY, false); }
   }
+  // the eraser wipes only what it touches: strokes are cut, and the parts left stay
   function eraseAt(e) {
-    const d = P.drag; const [x, y] = ptFrom(e, d); const rad = 16 * d.u; const doc = P.docs[d.k];
-    const hit = doc.st.filter(st => { for (let i = 0; i < st.p.length; i += 3) if (Math.hypot(st.p[i] - x, st.p[i + 1] - y) < rad + st.w / 2) return true; return false; });
-    if (!hit.length) return;
-    const ids = new Set(hit.map(h => h.id)); doc.st = doc.st.filter(s => !ids.has(s.id)); d.removed.push(...hit); drawPage(d.k); savePageInk(d.k);
+    const d = P.drag; const doc = P.docs[d.k];
+    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+    const R = ERASER[P.es] * d.u;
+    let out = doc.st, any = false;
+    for (const ev of (evs.length ? evs : [e])) {
+      const [x, y] = ptFrom(ev, d);
+      const next = [];
+      for (const st of out) { const res = cutStroke(st, x, y, R); if (res === null) { next.push(st); continue; } any = true; d.touched.add(st.id); next.push(...res); }
+      out = next;
+    }
+    if (!any) return;
+    doc.st = out; d.changed = true; drawPage(d.k);
+  }
+  const halfW = st => st.t === 'hl' ? hlWidth(st) / 2 : penSize(st) / 2;
+  // null when the eraser misses the stroke, else the pieces left (maybe none)
+  function cutStroke(st, x, y, R) {
+    const p = st.p, n = p.length / 3; if (!n) return null;
+    const rr = R + halfW(st);
+    let x1 = 1e9, y1 = 1e9, x2 = -1e9, y2 = -1e9;
+    for (let i = 0; i < p.length; i += 3) { if (p[i] < x1) x1 = p[i]; if (p[i] > x2) x2 = p[i]; if (p[i + 1] < y1) y1 = p[i + 1]; if (p[i + 1] > y2) y2 = p[i + 1]; }
+    if (x < x1 - rr || x > x2 + rr || y < y1 - rr || y > y2 + rr) return null;
+    // fill in points along each segment so the cut lands where the eraser is
+    const step = Math.max(8, Math.min(R / 2, 60));
+    const q = [];
+    for (let i = 0; i < n; i++) {
+      const ax = p[i * 3], ay = p[i * 3 + 1], ap = p[i * 3 + 2];
+      if (i > 0) {
+        const bx = p[i * 3 - 3], by = p[i * 3 - 2], bp = p[i * 3 - 1];
+        const L = Math.hypot(ax - bx, ay - by), m = Math.floor(L / step);
+        for (let j = 1; j < m; j++) { const t = j / m; q.push([bx + (ax - bx) * t, by + (ay - by) * t, bp + (ap - bp) * t]); }
+      }
+      q.push([ax, ay, ap]);
+    }
+    const inside = q.map(v => Math.hypot(v[0] - x, v[1] - y) < rr);
+    if (!inside.some(Boolean)) return null;
+    // the runs of points the eraser did not touch
+    const runs = []; let cur = [];
+    q.forEach((v, i) => { if (inside[i]) { if (cur.length) runs.push(cur); cur = []; } else cur.push(v); });
+    if (cur.length) runs.push(cur);
+    const len = r => { let s = 0; for (let i = 1; i < r.length; i++) s += Math.hypot(r[i][0] - r[i - 1][0], r[i][1] - r[i - 1][1]); return s; };
+    const keep = runs.filter(r => r.length >= 2 && len(r) > (st.t === 'hl' ? 40 : 6));
+    if (!keep.length) return [];
+    // the longest piece keeps the stroke's id, note and number; the others are its parts
+    let big = 0; keep.forEach((r, i) => { if (len(r) > len(keep[big])) big = i; });
+    const flat = r => r.flatMap(v => [Math.round(v[0]), Math.round(v[1]), Math.round(v[2])]);
+    const root = st.part || st.id;
+    return keep.map((r, i) => {
+      if (i === big) { const o = Object.assign({}, st, { p: flat(r) }); delete o.img; return o; }
+      const o = { id: uid(), t: st.t, c: st.c, w: st.w, p: flat(r), ts: st.ts };
+      if (st.cid) o.cid = st.cid; if (st.k) o.k = st.k;
+      if (st.t === 'hl') o.part = root;
+      return o;
+    });
+  }
+  function endErase(d) {
+    if (!d.changed) return;
+    const k = d.k, before = d.before, after = P.docs[k].st.slice();
+    const set = list => { P.docs[k].st = list; drawPage(k); savePageInk(k); list.filter(x => x.t === 'hl' && !x.img && !x.part).forEach(x => queueSnap(k, x.id)); };
+    set(after);
+    pushOp({ u: () => set(before), r: () => set(after) });
+  }
+  // a ring that shows the eraser's size while erasing
+  function erCursor(e) {
+    let c = document.getElementById('pgEr');
+    if (!e) { if (c) c.hidden = true; return; }
+    if (!c) { c = document.createElement('div'); c.id = 'pgEr'; document.body.appendChild(c); }
+    const r = ERASER[P.es]; c.hidden = false;
+    c.style.cssText = `width:${r * 2}px;height:${r * 2}px;left:${e.clientX - r}px;top:${e.clientY - r}px`;
   }
 
   // ---------- undo ----------
@@ -509,7 +577,7 @@ window.PAGES_BUILD = 'daftari-v17';
   // ---------- toolbar ----------
   function renderTools() {
     document.querySelectorAll('#pgTools [data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === P.tool));
-    const isHl = P.tool === 'hl', si = isHl ? P.hs : P.ps;
+    const isHl = P.tool === 'hl', isEr = P.tool === 'erase', si = isEr ? P.es : isHl ? P.hs : P.ps;
     if (isHl && !Prefs.colors().some(c => c.id === P.hc)) P.hc = Prefs.colors()[0].id;
     el.pgColors.innerHTML = isHl
       ? Prefs.colors().map(c => `<button class="sw" data-c="${esc(c.id)}" style="background:${c.hex}" aria-label="${esc(c.name)}" title="${esc(c.name)}" aria-pressed="${c.id === P.hc}">${window.swMark ? swMark(c.id) : ''}</button>`).join('')
@@ -517,9 +585,9 @@ window.PAGES_BUILD = 'daftari-v17';
     document.querySelectorAll('#pgTools [data-tool]').forEach(b => b.style.setProperty('--tipc', b.dataset.tool === 'hl' ? Prefs.hex(P.hc) : PEN[P.pc]));
     const cm = document.getElementById('pgMean');
     if (cm) { cm.hidden = !isHl; cm.innerHTML = `<i style="background:${Prefs.hex(P.hc)}"></i>${esc(Prefs.name(P.hc) || 'بدون معنى')}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>`; }
-    el.pgSizes.innerHTML = [0, 1, 2].map(i => `<button class="sz" data-z="${i}" aria-label="سماكة ${ar(i + 1)}" aria-pressed="${i === si}"><i style="width:${[5, 8, 12][i]}px;height:${[5, 8, 12][i]}px"></i></button>`).join('');
+    el.pgSizes.innerHTML = [0, 1, 2].map(i => `<button class="sz${isEr ? ' er' : ''}" data-z="${i}" aria-label="${isEr ? 'حجم الممحاة' : 'سماكة'} ${ar(i + 1)}" aria-pressed="${i === si}"><i style="width:${(isEr ? [8, 13, 20] : [5, 8, 12])[i]}px;height:${(isEr ? [8, 13, 20] : [5, 8, 12])[i]}px"></i></button>`).join('');
     const hide = P.tool === 'erase';
-    el.pgColors.style.display = hide ? 'none' : ''; el.pgSizes.style.display = (hide || (isHl && Prefs.style(P.hc) !== 'mark')) ? 'none' : '';
+    el.pgColors.style.display = hide ? 'none' : ''; el.pgSizes.style.display = (isHl && Prefs.style(P.hc) !== 'mark') ? 'none' : '';
   }
 
   // ---------- drawer: page thumbnails ----------
@@ -560,7 +628,7 @@ window.PAGES_BUILD = 'daftari-v17';
     el.pgTools.addEventListener('click', e => {
       const t = e.target.closest('[data-tool]'); if (t) { P.tool = t.dataset.tool; saveTools(); renderTools(); return; }
       const c = e.target.closest('[data-c]'); if (c) { if (P.tool === 'hl') P.hc = c.dataset.c; else P.pc = +c.dataset.c; saveTools(); renderTools(); return; }
-      const z = e.target.closest('[data-z]'); if (z) { if (P.tool === 'hl') P.hs = +z.dataset.z; else P.ps = +z.dataset.z; saveTools(); renderTools(); }
+      const z = e.target.closest('[data-z]'); if (z) { if (P.tool === 'erase') P.es = +z.dataset.z; else if (P.tool === 'hl') P.hs = +z.dataset.z; else P.ps = +z.dataset.z; saveTools(); renderTools(); }
     });
     el.pgUndo.onclick = undo; el.pgRedo.onclick = redo;
     $('#pgBack').onclick = () => { location.hash = 'library'; };

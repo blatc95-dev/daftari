@@ -559,3 +559,8 @@ body{background:var(--app)}
 .thp.tpl-lined{background-image:linear-gradient(#c9d3e6 1px,transparent 1px);background-size:100% var(--sp);background-position:0 calc(var(--sp)*2.5);background-repeat:repeat}
 .thp.tpl-grid{background-image:linear-gradient(#dfe4ee 1px,transparent 1px),linear-gradient(90deg,#dfe4ee 1px,transparent 1px);background-size:var(--sp) var(--sp);background-position:0 0;background-repeat:repeat}
 .thp.tpl-dots{background-image:radial-gradient(#b9bfcc 1px,transparent 1.2px);background-size:var(--sp) var(--sp);background-position:0 0;background-repeat:repeat}
+
+/* eraser: sizes and the ring while erasing */
+.sz.er i{background:transparent!important;border:1.6px solid currentColor;border-radius:50%}
+#pgEr{position:fixed;z-index:60;pointer-events:none;border-radius:50%;border:1.5px solid #0009;background:#ffffff80;box-shadow:0 0 0 1px #fff8}
+#pgEr[hidden]{display:none}

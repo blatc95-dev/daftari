@@ -7,7 +7,7 @@ const ar = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
 const now = () => Date.now();
 const uidGen = () => Math.random().toString(36).slice(2, 10) + now().toString(36).slice(-4);
 // keep equal to VERSION in sw.js: the "load update" button compares the two
-const APP_VERSION = 'daftari-v17';
+const APP_VERSION = 'daftari-v18';
 window.APP_BUILD = APP_VERSION;
 // highlight colours and their meanings come from Prefs (editable in the settings page)
 const hlIds = () => Prefs.colors().map(c => c.id);
@@ -1119,7 +1119,7 @@ async function deleteNote(x) {
     const drop = list => (list || []).filter(z => z.id !== x.h.id).map(z => z.ln && z.ln.includes(x.h.id) ? Object.assign({}, z, { ln: z.ln.filter(id => id !== x.h.id) }) : z);
     if (x.pdf) {
       const d = await Store.loadPage(x.b.id, x.k);
-      const st = (d.st || []).filter(z => z.id !== x.h.id).map(z => z.ln && z.ln.includes(x.h.id) ? Object.assign({}, z, { ln: z.ln.filter(id => id !== x.h.id) }) : z);
+      const st = (d.st || []).filter(z => z.id !== x.h.id && z.part !== x.h.id).map(z => z.ln && z.ln.includes(x.h.id) ? Object.assign({}, z, { ln: z.ln.filter(id => id !== x.h.id) }) : z);
       Store.savePage(x.b.id, x.k, { st, upd: now() });
     }
     Store.saveAnn(x.b.id, Object.assign({}, a, { hl: drop(a.hl), pn: drop(a.pn), upd: now() }), 0);
