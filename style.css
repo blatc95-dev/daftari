@@ -544,3 +544,18 @@ body{background:var(--app)}
 .sw{position:relative}
 .sw .swm,.lgr i .swm{position:absolute;inset:0;margin:auto;width:70%;height:70%;fill:none;stroke:#fff;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 1px #0006)}
 .lgr i{position:relative}
+
+/* page-type picker: a small sample of each page */
+.tplpick{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.tplpick button{display:flex;flex-direction:column;align-items:center;gap:6px;border:0;background:transparent;padding:6px 4px;border-radius:12px;color:var(--ink);font-size:13px}
+.tplpick button b{font-weight:500}
+.tplpg{display:block;width:100%;max-width:84px;aspect-ratio:1/1.414;border-radius:6px;background-color:#fff;border:1px solid var(--sep,#ddd);box-shadow:0 1px 3px #0000001a;--sp:7px}
+.tplpick button[aria-pressed=true]{background:var(--accent-soft,#e8f0fd)}
+.tplpick button[aria-pressed=true] .tplpg{outline:2.5px solid var(--accent,#2B6BEA);outline-offset:2px}
+.tplpick button[aria-pressed=true] b{color:var(--accent,#2B6BEA);font-weight:700}
+.tplpick.sm .tplpg{max-width:56px;--sp:5px}
+.tplpick.sm button{font-size:12px;padding:4px 2px}
+/* notebook page thumbnails show their lines too */
+.thp.tpl-lined{background-image:linear-gradient(#c9d3e6 1px,transparent 1px);background-size:100% var(--sp);background-position:0 calc(var(--sp)*2.5);background-repeat:repeat}
+.thp.tpl-grid{background-image:linear-gradient(#dfe4ee 1px,transparent 1px),linear-gradient(90deg,#dfe4ee 1px,transparent 1px);background-size:var(--sp) var(--sp);background-position:0 0;background-repeat:repeat}
+.thp.tpl-dots{background-image:radial-gradient(#b9bfcc 1px,transparent 1.2px);background-size:var(--sp) var(--sp);background-position:0 0;background-repeat:repeat}

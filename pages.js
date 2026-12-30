@@ -1,5 +1,5 @@
 /* pages.js — page view for PDFs and notebooks: write anywhere on the page with the pencil */
-window.PAGES_BUILD = 'daftari-v16';
+window.PAGES_BUILD = 'daftari-v17';
 (function () {
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -527,7 +527,7 @@ window.PAGES_BUILD = 'daftari-v16';
     const n = P.meta.pages.length; const inked = new Set(P.meta.inked || []);
     el.pgDBody.innerHTML = `<div class="pgacts"><button class="btn" id="pgAddHere">أضف صفحة بعد الحالية</button>
       <div class="setrow" style="border:0;padding:4px 0"><span>مربع الملاحظة بعد التظليل</span><div class="seg" id="pgAuto"><button data-a="on" aria-pressed="${App.autoNote()}">يفتح تلقائياً</button><button data-a="off" aria-pressed="${!App.autoNote()}">عند الطلب</button></div></div>
-      <div class="seg" id="pgTpl">${Object.entries(TPL).map(([k, v]) => `<button data-t="${k}" aria-pressed="${(P.newTpl || (P.meta.tpl || 'plain')) === k}">${v}</button>`).join('')}</div></div>
+      <div class="tplpick sm" id="pgTpl">${Object.entries(TPL).map(([k, v]) => `<button data-t="${k}" aria-pressed="${(P.newTpl || (P.meta.tpl || 'plain')) === k}"><span class="tplpg tpl-${k}"></span><b>${v}</b></button>`).join('')}</div></div>
       <div class="thumbs">${P.meta.pages.map((k, i) => { const t = tplOf(k); return `<div class="th${i === P.cur ? ' cur' : ''}"><button class="thb" data-go="${i}" aria-label="الصفحة ${ar(i + 1)}"><span class="thp${t ? ' tpl-' + t : ''}" data-k="${esc(k)}" style="aspect-ratio:1/${aspectOf(k).toFixed(3)}"></span></button><span class="thl">${ar(i + 1)}${inked.has(k) ? '<i class="dot" style="background:var(--c2)"></i>' : ''}<button class="thx" data-del="${i}" aria-label="حذف الصفحة ${ar(i + 1)}">حذف</button></span></div>`; }).join('')}</div>`;
     el.pgDrawer.hidden = false;
     document.getElementById('pgAddHere').onclick = () => { addPage(P.cur, P.newTpl); el.pgDrawer.hidden = true; };

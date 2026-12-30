@@ -7,7 +7,7 @@ const ar = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
 const now = () => Date.now();
 const uidGen = () => Math.random().toString(36).slice(2, 10) + now().toString(36).slice(-4);
 // keep equal to VERSION in sw.js: the "load update" button compares the two
-const APP_VERSION = 'daftari-v16';
+const APP_VERSION = 'daftari-v17';
 window.APP_BUILD = APP_VERSION;
 // highlight colours and their meanings come from Prefs (editable in the settings page)
 const hlIds = () => Prefs.colors().map(c => c.id);
@@ -362,7 +362,7 @@ function kickUploads() {
 async function newNotebook() {
   const tpls = Pages.TPL;
   const r = await modal(`<h3>دفتر جديد</h3><label>اسم الدفتر<input id="nbt" placeholder="مثلاً: ملخص نظام المعاملات المدنية"></label>
-    <div style="display:flex;flex-direction:column;gap:6px;font-size:14px">الصفحات<div class="seg" id="nbs">${Object.entries(tpls).map(([k, v], i) => `<button type="button" data-t="${k}" aria-pressed="${k === 'lined'}">${v}</button>`).join('')}</div></div>
+    <div style="display:flex;flex-direction:column;gap:6px;font-size:14px">الصفحات<div class="tplpick" id="nbs">${Object.entries(tpls).map(([k, v]) => `<button type="button" data-t="${k}" aria-pressed="${k === 'lined'}"><span class="tplpg tpl-${k}"></span><b>${v}</b></button>`).join('')}</div></div>
     <div class="row"><button class="btn ghost" data-r="no">إلغاء</button><button class="btn" data-r="ok">أنشئ الدفتر</button></div>`,
     box => ({ t: box.querySelector('#nbt').value.trim() || 'دفتر جديد', tpl: (box.querySelector('#nbs [aria-pressed=true]') || {}).dataset?.t || 'lined' }));
   if (!r) return;
