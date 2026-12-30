@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="app-version" content="daftari-v11">
+<meta name="app-version" content="daftari-v12">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="دفتري">
 <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
@@ -21,66 +21,74 @@
 
 <!-- ============ LIBRARY + NOTES SHELL ============ -->
 <div id="shell">
-<header class="top">
-  <div class="mast">
-    <h1>دفتري</h1>
-    <p class="tagline">مكتبتي وأفكاري في مكان واحد</p>
-    <span class="sync" id="sync" title="حالة الحفظ والحساب" role="button" tabindex="0"><i></i><b>يجري الاتصال…</b></span>
+<aside class="side" id="side" aria-label="التنقل">
+  <div class="sidehead">
+    <span class="brand">دفتري</span>
+    <span class="sidebtns"><button class="ib themeq" id="themeQ" aria-label="تبديل المظهر" title="المظهر"></button></span>
   </div>
-  <nav class="tabs" aria-label="الأقسام">
-    <a class="tab" href="#library" data-v="library">المكتبة</a>
-    <a class="tab" href="#notes" data-v="notes">الحواشي</a>
-    <a class="tab" href="#settings" data-v="settings">الإعدادات</a>
-    <button class="ib themeq" id="themeQ" aria-label="تبديل المظهر" title="المظهر"></button>
+  <label class="sidesearch"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><span class="sr">بحث</span><input type="search" id="sideQ" placeholder="بحث"></label>
+  <nav class="sidenav" aria-label="الأقسام">
+    <a class="sn" href="#library" data-v="library" data-sf="all"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg><span>المستندات</span><em id="cntDocs"></em></a>
+    <a class="sn" href="#library" data-v="library" data-sf="fav"><svg viewBox="0 0 24 24"><path d="M12 4l2.4 5 5.4.7-4 3.8 1 5.4L12 16.4 7.2 18.9l1-5.4-4-3.8 5.4-.7z"/></svg><span>المفضلة</span><em id="cntFav"></em></a>
+    <a class="sn" href="#notes" data-v="notes"><svg viewBox="0 0 24 24"><path d="M5 4h14v12l-4 4H5z"/><path d="M15 20v-4h4M8 9h8M8 13h5"/></svg><span>الحواشي</span><em id="cntNotes"></em></a>
+    <a class="sn phone" href="#settings" data-v="settings"><svg viewBox="0 0 24 24"><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/><circle cx="12" cy="12" r="3"/></svg><span>الإعدادات</span></a>
   </nav>
-</header>
-
+  <div class="sidesec">المواضيع</div>
+  <div class="sidetopics" id="sideTopics"></div>
+  <a class="sideadd" href="#settings">+ موضوع جديد</a>
+  <div class="sidefill"></div>
+  <a class="sn" href="#settings" data-v="settings"><svg viewBox="0 0 24 24"><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/><circle cx="12" cy="12" r="3"/></svg><span>الإعدادات</span></a>
+  <span class="sync" id="sync" title="حالة الحفظ والحساب" role="button" tabindex="0"><i></i><b>يجري الاتصال…</b></span>
+</aside>
+<div class="shellmain">
 <main id="libraryView" class="view">
-  <div class="lib-grid">
-    <section id="continue" class="continue" aria-label="أكمل القراءة"></section>
-    <section class="shelves">
-      <div class="shelf-head">
-        <h2>رفوفي</h2>
-        <div class="chips" id="filters" role="group" aria-label="تصفية الكتب">
-          <button class="chip" data-f="all" aria-pressed="true">الكل</button>
-          <button class="chip" data-f="reading" aria-pressed="false">أقرؤها</button>
-          <button class="chip" data-f="done" aria-pressed="false">أنهيتها</button>
-        </div>
-        <label class="search"><span class="sr">ابحث في الكتب</span><input type="search" id="q" placeholder="ابحث بالعنوان أو المؤلف"></label>
-      </div>
-      <div class="books" id="books"></div>
-    </section>
+  <div class="vhead">
+    <h1 id="libTitle">المستندات</h1>
+    <div class="vacts">
+      <label class="search"><span class="sr">ابحث في الكتب</span><input type="search" id="q" placeholder="ابحث بالعنوان أو المؤلف"></label>
+      <button class="btn newbtn" id="newBtn"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>جديد</button>
+    </div>
   </div>
+  <div class="chips" id="filters" role="group" aria-label="تصفية">
+    <button class="chip" data-f="all" aria-pressed="true">الكل</button>
+    <button class="chip" data-f="text" aria-pressed="false">الكتب</button>
+    <button class="chip" data-f="pdf" aria-pressed="false">ملفات PDF</button>
+    <button class="chip" data-f="nb" aria-pressed="false">الدفاتر</button>
+  </div>
+  <section id="continue" hidden></section>
+  <div class="books" id="books"></div>
   <input type="file" id="file" accept=".pdf,.epub,.txt,.md,.markdown,.html,.htm,application/pdf,application/epub+zip,text/plain,text/markdown,text/html" multiple hidden>
 </main>
-
 <main id="notesView" class="view">
-  <div class="notes-grid">
-    <aside class="nfilter">
-      <div class="ngroup"><h3>الكتب</h3><div id="nBooks"></div></div>
-      <div class="ngroup"><h3>ماذا يعني اللون</h3><div id="nColors"></div></div>
-      <div class="ngroup"><h3>المواضيع</h3><div id="nTopics"></div></div>
-      <button class="btn ghost" id="copyAll">انسخ الحواشي كنص</button>
-    </aside>
-    <section class="nlist">
-      <div class="nhead"><h2 id="nTitle">كل الحواشي</h2><button class="chip" id="nOnly" aria-pressed="false">عليها ملاحظات</button><label class="search"><span class="sr">ابحث في الحواشي</span><input type="search" id="nq" placeholder="ابحث في الحواشي"></label></div>
-      <div id="nCards" class="ncards"></div>
-    </section>
+  <div class="vhead">
+    <h1 id="nTitle">الحواشي</h1>
+    <div class="vacts">
+      <button class="btn ghost" id="copyAll">نسخ الكل</button>
+      <label class="search"><span class="sr">ابحث في الحواشي</span><input type="search" id="nq" placeholder="ابحث في الحواشي"></label>
+    </div>
   </div>
+  <div class="chips nchips"><div class="chips" id="nColors"></div><button class="chip" id="nOnly" aria-pressed="false">عليها ملاحظات</button></div>
+  <div class="chips nbooks" id="nBooks"></div>
+  <div id="nTopics" hidden></div>
+  <div id="nCards" class="ncards"></div>
 </main>
-
 <main id="settingsView" class="view">
+  <div class="vhead"><h1>الإعدادات</h1></div>
   <div class="settings" id="settingsBody"></div>
 </main>
 </div>
-
+</div>
 <!-- ============ READER ============ -->
 <div id="reader" hidden>
   <header class="rbar">
-    <div class="rstart">
-      <button class="ib" id="rBack" aria-label="رجوع إلى المكتبة"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+    <div class="rnav">
+      <div class="rstart"><button class="backbtn" id="rBack" aria-label="رجوع إلى المستندات"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg><span>المستندات</span></button></div>
       <div class="rtitle"><b id="rBook"></b><span id="rSec"></span></div>
+      <div class="rend"><button class="ib" id="rToc" aria-label="الفهرس"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
+      <button class="ib" id="rNotes" aria-label="حواشي هذا الكتاب"><svg viewBox="0 0 24 24"><path d="M5 4h14v12l-4 4H5z"/><path d="M15 20v-4h4M8 9h8M8 13h5"/></svg></button>
+      <button class="ib" id="rAa" aria-label="إعدادات العرض"><svg viewBox="0 0 24 24"><path d="M3 18l5-12 5 12M5 14h6"/><path d="M15 18v-1.5a3 3 0 0 1 6 0V18M21 14.5c0-2-1-3-3-3"/></svg></button></div>
     </div>
+    <div class="rtools">
     <div class="tools" id="tools" role="toolbar" aria-label="أدوات القلم">
       <button class="ib" data-tool="read" aria-label="قراءة وتحديد النص" title="قراءة وتحديد النص" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M5.5 3.8l12.6 6.9a.6.6 0 0 1-.1 1.1l-5.3 1.6-2.6 5a.6.6 0 0 1-1.1-.1z"/></svg></button>
       <button class="ib" data-tool="hl" aria-label="قلم التظليل" title="قلم التظليل" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M9.6 15.9l-2.5-2.5 8.6-8.6a1.8 1.8 0 0 1 2.5 0l0 0a1.8 1.8 0 0 1 0 2.5z"/><path d="M7.1 13.4l-1.6 1.6v2.1l1.4 1.4h2.1l1.6-1.6"/><path class="tip" d="M5.5 17.1l-2 2.4h3.4l.7-.7z"/><path class="tipl" d="M12 20.5h8.5"/></svg></button>
@@ -91,10 +99,6 @@
       <button class="ib" id="undo" aria-label="تراجع"><svg viewBox="0 0 24 24"><path d="M15 7l4 4-4 4"/><path d="M19 11H9a5 5 0 0 0 0 10h2"/></svg></button>
       <button class="ib" id="redo" aria-label="إعادة"><svg viewBox="0 0 24 24"><path d="M9 7L5 11l4 4"/><path d="M5 11h10a5 5 0 0 1 0 10h-2"/></svg></button>
     </div>
-    <div class="rend">
-      <button class="ib" id="rToc" aria-label="الفهرس"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
-      <button class="ib" id="rNotes" aria-label="حواشي هذا الكتاب"><svg viewBox="0 0 24 24"><path d="M5 4h14v12l-4 4H5z"/><path d="M15 20v-4h4M8 9h8M8 13h5"/></svg></button>
-      <button class="ib" id="rAa" aria-label="إعدادات العرض"><svg viewBox="0 0 24 24"><path d="M3 18l5-12 5 12M5 14h6"/><path d="M15 18v-1.5a3 3 0 0 1 6 0V18M21 14.5c0-2-1-3-3-3"/></svg></button>
     </div>
   </header>
   <div class="rscroll" id="rscroll">
@@ -124,10 +128,12 @@
 <!-- ============ PAGES (PDF + notebooks) ============ -->
 <div id="pager" hidden>
   <header class="rbar">
-    <div class="rstart">
-      <button class="ib" id="pgBack" aria-label="رجوع إلى المكتبة"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+    <div class="rnav">
+      <div class="rstart"><button class="backbtn" id="pgBack" aria-label="رجوع إلى المستندات"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg><span>المستندات</span></button><button class="ib" id="pgPages" aria-label="الصفحات"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></button></div>
       <div class="rtitle"><b id="pgTitle"></b><span id="pgPos"></span></div>
+      <div class="rend"><button class="ib" id="pgZoomOut" aria-label="تصغير"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4M8 11h6"/></svg></button><button class="ib" id="pgZoomIn" aria-label="تكبير"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4M8 11h6M11 8v6"/></svg></button></div>
     </div>
+    <div class="rtools">
     <div class="tools" id="pgTools" role="toolbar" aria-label="أدوات القلم">
       <button class="ib" data-tool="pen" aria-label="القلم" title="القلم" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M15.2 4.6a2 2 0 0 1 2.8 0l1.4 1.4a2 2 0 0 1 0 2.8L9 19.2 4.3 20.4a.3.3 0 0 1-.4-.4L5.1 15.3z"/><path d="M13.6 6.2l4.2 4.2"/><path class="tip" d="M5.1 15.3l3.9 3.9-4.7 1.2a.3.3 0 0 1-.4-.4z"/></svg></button>
       <button class="ib" data-tool="hl" aria-label="قلم التظليل" title="قلم التظليل" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M9.6 15.9l-2.5-2.5 8.6-8.6a1.8 1.8 0 0 1 2.5 0l0 0a1.8 1.8 0 0 1 0 2.5z"/><path d="M7.1 13.4l-1.6 1.6v2.1l1.4 1.4h2.1l1.6-1.6"/><path class="tip" d="M5.5 17.1l-2 2.4h3.4l.7-.7z"/><path class="tipl" d="M12 20.5h8.5"/></svg></button>
@@ -138,10 +144,6 @@
       <button class="ib" id="pgUndo" aria-label="تراجع"><svg viewBox="0 0 24 24"><path d="M15 7l4 4-4 4"/><path d="M19 11H9a5 5 0 0 0 0 10h2"/></svg></button>
       <button class="ib" id="pgRedo" aria-label="إعادة"><svg viewBox="0 0 24 24"><path d="M9 7L5 11l4 4"/><path d="M5 11h10a5 5 0 0 1 0 10h-2"/></svg></button>
     </div>
-    <div class="rend">
-      <button class="ib" id="pgZoomOut" aria-label="تصغير"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4M8 11h6"/></svg></button>
-      <button class="ib" id="pgZoomIn" aria-label="تكبير"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4M8 11h6M11 8v6"/></svg></button>
-      <button class="ib" id="pgPages" aria-label="الصفحات"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></button>
     </div>
   </header>
   <div class="pgscroll" id="pgScroll"><div class="pglist" id="pgList"></div></div>

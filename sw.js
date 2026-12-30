@@ -1,6 +1,6 @@
 // دفتري: يجيب آخر نسخة من الموقع كل مرة إذا فيه إنترنت، ويحفظ نسخة على الجهاز ليعمل بدونه.
 // عند تعديل أي ملف ارفع رقم الإصدار هنا وفي APP_VERSION في app.js وفي وسم app-version في index.html.
-const VERSION = 'daftari-v11';
+const VERSION = 'daftari-v12';
 const FILES = [
   "./",
   "app.js",

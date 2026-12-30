@@ -7,7 +7,7 @@ const ar = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
 const now = () => Date.now();
 const uidGen = () => Math.random().toString(36).slice(2, 10) + now().toString(36).slice(-4);
 // keep equal to VERSION in sw.js: the "load update" button compares the two
-const APP_VERSION = 'daftari-v11';
+const APP_VERSION = 'daftari-v12';
 window.APP_BUILD = APP_VERSION;
 // highlight colours and their meanings come from Prefs (editable in the settings page)
 const hlIds = () => Prefs.colors().map(c => c.id);
@@ -41,7 +41,7 @@ const KFONTS = { thmanyah: '"Thmanyah Serif Text","Thmanyah Sans",serif', amiri:
 applySet();
 
 // ---------- state ----------
-const S = { lib: [], filter: 'all', q: '', meta: null, book: null, ann: null, annUpd: 0, sec: 0, ink: {}, inkUpd: {}, tool: 'hl', color: firstColor(), penColor: 1, undo: [], redo: [], penSeen: false, unsub: [], nBook: 'all', nColor: '', nTopic: '', nq: '' };
+const S = { lib: [], filter: 'all', sf: 'all', q: '', meta: null, book: null, ann: null, annUpd: 0, sec: 0, ink: {}, inkUpd: {}, tool: 'hl', color: firstColor(), penColor: 1, undo: [], redo: [], penSeen: false, unsub: [], nBook: 'all', nColor: '', nTopic: '', nq: '' };
 const guideMeta = () => { const p = (() => { try { return JSON.parse(localStorage.getItem('maktaba.guide') || '{}'); } catch (e) { return {}; } })(); return Object.assign({ type: 'book', id: 'guide', title: Parse.GUIDE.title, author: Parse.GUIDE.author, builtin: true, secs: Parse.GUIDE.sections.map(s => [s.t, s.b.length]), pct: 0, opened: 0, added: 0 }, p); };
 
 // ---------- ui helpers ----------
@@ -75,7 +75,7 @@ function route() {
   document.body.dataset.view = ['library', 'notes', 'settings', 'read', 'pages'].includes(v) ? v : 'library';
   $('#reader').hidden = v !== 'read';
   $('#pager').hidden = v !== 'pages';
-  $$('.tab[data-v]').forEach(t => { if (t.dataset.v === document.body.dataset.view) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current'); });
+  sideActive();
   if (v === 'notes') renderNotes();
   if (v === 'library') renderLibrary();
   if (v === 'settings') renderSettings();
@@ -138,31 +138,103 @@ function accountBox() {
 
 // ================= LIBRARY =================
 function allBooks() { return [...S.lib.filter(b => b && b.id), guideMeta()]; }
+function kindOf(b) { return b.kind === 'nb' ? 'nb' : (b.fmt === 'pdf' || b.pages) ? 'pdf' : 'text'; }
+function tileMeta(b) {
+  const k = kindOf(b);
+  if (k === 'nb') return 'دفتر · ' + ar((b.pages || []).length || 1) + ' صفحة';
+  if (k === 'pdf') return 'PDF · ' + ar((b.pages || []).length || b.n || 0) + ' صفحة' + (b.pct > 0 ? ' · ' + pctText(b.pct) : '');
+  return 'كتاب · ' + (b.pct >= 0.98 ? 'انتهيت' : b.pct > 0 ? 'قرأت ' + pctText(b.pct) : 'لم يبدأ');
+}
 function renderLibrary() {
   const books = allBooks();
-  const recent = books.filter(b => b.opened).sort((a, b) => b.opened - a.opened)[0] || guideMeta();
-  const sec = recent.secs && recent.secs[recent.sec || 0] ? recent.secs[recent.sec || 0][0] : '';
-  $('#continue').innerHTML = `<span class="lbl">${recent.opened ? 'أكمل القراءة' : 'ابدأ من هنا'}</span>
-    <div class="crow"><div style="width:112px;flex:none">${coverHTML(recent)}</div>
-    <div class="cinfo"><h3>${esc(recent.title)}</h3><span class="sub">${esc(sec)}</span>
-    <div class="meta"><div class="prog"><i style="width:${Math.round((recent.pct || 0) * 100)}%"></i></div><span>${pctText(recent.pct || 0)}</span></div></div></div>
-    <div class="lastnote" id="lastnote" hidden></div>
-    <button class="btn wide" id="contBtn">${recent.opened ? 'تابع من حيث توقفت' : 'افتح الدليل'}</button>`;
-  $('#contBtn').onclick = () => openBook(recent);
-  Store.loadAnn(recent.id).then(a => { const h = (a.hl || []).slice().sort((x, y) => (y.ts || 0) - (x.ts || 0))[0]; const el = $('#lastnote'); if (h && el) { el.hidden = false; el.innerHTML = `<small>آخر ما ظللته</small>${esc(h.note || h.text)}`; } });
-
   const q = S.q.trim();
-  let list = books.filter(b => S.filter === 'all' || (S.filter === 'reading' ? (b.pct > 0 && b.pct < 0.98) : b.pct >= 0.98));
+  let list = books.filter(b => (S.filter === 'all' || kindOf(b) === S.filter) && (S.sf !== 'fav' || b.fav));
   if (q) list = list.filter(b => (b.title + ' ' + (b.author || '')).includes(q));
   list.sort((a, b) => (b.opened || b.added || 0) - (a.opened || a.added || 0));
+  $('#libTitle').textContent = S.sf === 'fav' ? 'المفضلة' : 'المستندات';
   const busy = S.busy ? `<div class="busy">${esc(S.busy)}</div>` : '';
-  $('#books').innerHTML = busy + list.map(b => `<div class="book" data-id="${esc(b.id)}">
-      <button class="open" data-open="${esc(b.id)}" aria-label="افتح ${esc(b.title)}">${coverHTML(b)}<span class="bt">${esc(b.title)}</span></button>
-      <span class="bp"><span class="prog"><i style="width:${Math.round((b.pct || 0) * 100)}%"></i></span>${pctText(b.pct || 0)}${b.builtin ? '' : `<button class="more" data-more="${esc(b.id)}" aria-label="خيارات ${esc(b.title)}"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>`}</span>
-    </div>`).join('') + `<button class="add" id="addBtn"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>استيراد كتاب<small>PDF · ePub · نص</small></button><button class="add nb" id="nbBtn"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6z"/><path d="M6 3v18M10 8h5M10 12h5"/></svg>دفتر جديد<small>صفحات فارغة للكتابة</small></button>` + (list.length ? '' : (q || S.filter !== 'all' ? '<p class="empty">لا كتب تطابق هذا البحث.</p>' : ''));
-  $('#addBtn').onclick = () => $('#file').click();
-  $('#nbBtn').onclick = newNotebook;
+  const star = '<svg class="favs" viewBox="0 0 24 24" aria-label="في المفضلة"><path d="M12 4l2.4 5 5.4.7-4 3.8 1 5.4L12 16.4 7.2 18.9l1-5.4-4-3.8 5.4-.7z"/></svg>';
+  const empty = !list.length ? `<p class="lempty">${S.sf === 'fav' ? 'ما فيه شي في المفضلة بعد. من قائمة أي كتاب اختر «أضف للمفضلة».' : q ? 'ما لقيت شي بهذا الاسم.' : 'ما فيه شي هنا بعد. اضغط «جديد» لتستورد كتاباً أو تبدأ دفتراً.'}</p>` : '';
+  $('#books').innerHTML = busy + empty + list.map(b => `<div class="tile book" data-id="${esc(b.id)}">
+      <button class="open" data-open="${esc(b.id)}" aria-label="افتح ${esc(b.title)}">${coverHTML(b)}${b.fav ? star : ''}</button>
+      <div class="tinfo">
+        ${b.builtin ? `<span class="tt">${esc(b.title)}</span>` : `<button class="tt" data-more="${esc(b.id)}" aria-label="خيارات ${esc(b.title)}"><span>${esc(b.title)}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>`}
+        <span class="tsub">${esc(tileMeta(b))}</span>
+        ${kindOf(b) !== 'nb' ? `<span class="prog"><i style="width:${Math.round((b.pct || 0) * 100)}%"></i></span>` : ''}
+      </div>
+    </div>`).join('');
+  sideCounts();
 }
+// "+ جديد": import a book or start a notebook
+$('#newBtn').addEventListener('click', e => anchorMenu(e.currentTarget, [
+  { k: 'imp', label: 'استيراد كتاب أو ملف PDF', sub: 'PDF · ePub · نص' },
+  { k: 'nb', label: 'دفتر جديد', sub: 'صفحات فارغة للكتابة بالقلم' },
+], k => { if (k === 'imp') $('#file').click(); else newNotebook(); }));
+function anchorMenu(anchor, items, onPick) {
+  const lg = $('#legend');
+  if (!lg.hidden && lg._anchor === anchor) { lg.hidden = true; return; }
+  lg._anchor = anchor;
+  lg.innerHTML = items.map(it => `<button class="lgr mi" data-mk="${esc(it.k)}"><span><b>${esc(it.label)}</b>${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</span></button>`).join('');
+  placePop(lg, anchor);
+  const off = ev => { if (!lg.contains(ev.target) && !anchor.contains(ev.target)) { lg.hidden = true; document.removeEventListener('pointerdown', off, true); } };
+  setTimeout(() => document.addEventListener('pointerdown', off, true), 0);
+  lg.onclick = ev => { const b = ev.target.closest('[data-mk]'); if (!b) return; lg.hidden = true; document.removeEventListener('pointerdown', off, true); onPick(b.dataset.mk); };
+}
+function placePop(lg, anchor) {
+  lg.hidden = false;
+  const r = anchor.getBoundingClientRect(), w = lg.offsetWidth, hgt = lg.offsetHeight;
+  const left = Math.min(window.innerWidth - w - 8, Math.max(8, r.left + r.width / 2 - w / 2));
+  let top = r.bottom + 8; if (top + hgt > window.innerHeight - 8) top = Math.max(8, r.top - hgt - 8);
+  lg.style.left = left + 'px'; lg.style.top = top + 'px';
+}
+
+// ---------- sidebar ----------
+function sideActive() {
+  const v = document.body.dataset.view;
+  $$('#side .sn').forEach(a => {
+    const on = a.dataset.v === v && (v !== 'library' || (a.dataset.sf || 'all') === (S.sf || 'all')) && !(v === 'notes' && S.nTopic);
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+  $$('#sideTopics [data-st]').forEach(a => { if (v === 'notes' && S.nTopic === a.dataset.st) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  const sq = $('#sideQ'); if (sq && document.activeElement !== sq) sq.value = v === 'notes' ? (S.nq || '') : (S.q || '');
+}
+let sideT = null, sideStats = { notes: 0, tc: {} };
+function sideCounts() {
+  const books = S.lib.filter(b => b && b.id);
+  $('#cntDocs').textContent = ar(books.length + 1);
+  const fav = books.filter(b => b.fav).length; $('#cntFav').textContent = fav ? ar(fav) : '';
+  clearTimeout(sideT);
+  sideT = setTimeout(async () => {
+    try {
+      const anns = await Store.allAnns(); let n = 0; const tc = {};
+      anns.forEach(a => { (a.hl || []).forEach(h => { n++; if (h.tp) tc[h.tp] = (tc[h.tp] || 0) + 1; }); (a.pn || []).forEach(p => { n++; if (p.tp) tc[p.tp] = (tc[p.tp] || 0) + 1; }); });
+      sideStats = { notes: n, tc };
+    } catch (e) { /* counts are optional */ }
+    renderSide();
+  }, 300);
+}
+function renderSide() {
+  $('#cntNotes').textContent = sideStats.notes ? ar(sideStats.notes) : '';
+  const tps = Prefs.topics();
+  $('#sideTopics').innerHTML = tps.map(t => `<a class="st" href="#notes" data-st="${esc(t.id)}"><span class="tpi" aria-hidden="true">#</span><span class="stn">${esc(t.name)}</span><em>${sideStats.tc[t.id] ? ar(sideStats.tc[t.id]) : ''}</em></a>`).join('');
+  sideActive();
+}
+$('#side').addEventListener('click', e => {
+  const st = e.target.closest('[data-st]');
+  if (st) { S.nTopic = st.dataset.st; S.nBook = 'all'; S.nColor = ''; if (document.body.dataset.view === 'notes') { e.preventDefault(); renderNotes(); sideActive(); } return; }
+  const sn = e.target.closest('.sn[data-v]');
+  if (sn) {
+    if (sn.dataset.v === 'library') { S.sf = sn.dataset.sf || 'all'; if (document.body.dataset.view === 'library') { e.preventDefault(); renderLibrary(); sideActive(); } }
+    if (sn.dataset.v === 'notes') { S.nTopic = ''; if (document.body.dataset.view === 'notes') { e.preventDefault(); renderNotes(); sideActive(); } }
+  }
+});
+$('#sideQ').addEventListener('input', e => {
+  const v = e.target.value;
+  if (document.body.dataset.view === 'notes') { S.nq = v; $('#nq').value = v; renderNotes(); }
+  else { S.q = v; $('#q').value = v; if (document.body.dataset.view !== 'library') location.hash = 'library'; else renderLibrary(); }
+});
+Prefs.onChange(renderSide);
+
 $('#books').addEventListener('click', e => {
   const o = e.target.closest('[data-open]'); if (o) { const m = allBooks().find(b => b.id === o.dataset.open); if (m) openBook(m); return; }
   const mo = e.target.closest('[data-more]'); if (mo) bookMenu(allBooks().find(b => b.id === mo.dataset.more));
@@ -175,8 +247,10 @@ async function bookMenu(m) {
   const r = await modal(`<h3>${esc(m.title)}</h3>
     <label>العنوان<input id="mt" value="${esc(m.title)}"></label>
     <label>المؤلف<input id="ma" value="${esc(m.author || '')}"></label>
+    <button class="btn ghost wide" data-r="fav">${m.fav ? 'أزل من المفضلة' : 'أضف للمفضلة'}</button>
     <div class="row"><button class="btn danger" data-r="del">حذف الكتاب</button><span style="flex:1"></span><button class="btn ghost" data-r="no">إلغاء</button><button class="btn" data-r="ok">حفظ</button></div>`,
     box => ({ t: box.querySelector('#mt').value.trim(), a: box.querySelector('#ma').value.trim() }));
+  if (r === 'fav') { m.fav = !m.fav || undefined; await App.saveMeta(m); renderLibrary(); toast(m.fav ? 'أُضيف للمفضلة' : 'أُزيل من المفضلة'); return; }
   if (r === 'del') {
     const ok = await confirmBox('حذف الكتاب؟', 'سيُحذف الكتاب وكل ما ظللته وكتبته فيه من كل أجهزتك، ولا يمكن التراجع عن ذلك.', 'احذف نهائياً', true);
     if (!ok) return;
@@ -948,7 +1022,9 @@ async function renderNotes() {
   $('#nOnly').setAttribute('aria-pressed', !!S.nOnly);
   const q = S.nq.trim(); if (q) list = list.filter(x => ((x.h.note || '') + ' ' + (x.pdf ? '' : (x.h.text || ''))).includes(q));
   list.sort((a, b) => (b.h.ts || 0) - (a.h.ts || 0));
-  $('#nTitle').textContent = S.nTopic && Prefs.topic(S.nTopic) ? 'موضوع: ' + Prefs.topic(S.nTopic).name : S.nBook === 'all' ? 'كل الحواشي' : (byId[S.nBook] ? byId[S.nBook].title : 'الحواشي');
+  $('#nTitle').innerHTML = S.nTopic && Prefs.topic(S.nTopic) ? `<span class="tpi" aria-hidden="true">#</span>${esc(Prefs.topic(S.nTopic).name)}<button class="tpclear" id="tpClear" aria-label="كل الحواشي"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` : 'الحواشي';
+  const tc0 = $('#tpClear'); if (tc0) tc0.onclick = () => { S.nTopic = ''; renderNotes(); };
+  sideActive();
   S.nList = list;
   const imgSrc = v => !v ? '' : (/^data:image\/jpeg;base64,/.test(v) ? v : (/^[a-z0-9]{32}$/.test(v) ? '/_blob/' + v : ''));
   $('#nCards').innerHTML = list.length ? list.map((x, i) => `<article class="ncard"><div class="ref"><span class="dot" style="background:${Prefs.hex(x.cid)}" title="${esc(Prefs.name(x.cid))}"></span>${esc(x.b.title)}${x.pdf ? ' · صفحة ' + ar(x.pi + 1) : ''}${x.h.tp && Prefs.topic(x.h.tp) ? `<button class="tpchip" data-tp="${esc(x.h.tp)}">#${esc(Prefs.topic(x.h.tp).name)}</button>` : ''}</div>
@@ -1118,7 +1194,7 @@ window.App = {
   await Store.init();
   Prefs.init();
   Store.onLibrary((list, local) => {
-    S.lib = list.filter(b => b && b.id && b.type === 'book'); const v = document.body.dataset.view; if (v === 'library') renderLibrary(); else if (v === 'notes') renderNotes();
+    S.lib = list.filter(b => b && b.id && b.type === 'book'); const v = document.body.dataset.view; if (v === 'library') renderLibrary(); else { sideCounts(); if (v === 'notes') renderNotes(); }
     // files that never reached the account go up now from the device that has them
     if (!local) kickUploads();
   });
