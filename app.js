@@ -7,7 +7,7 @@ const ar = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
 const now = () => Date.now();
 const uidGen = () => Math.random().toString(36).slice(2, 10) + now().toString(36).slice(-4);
 // keep equal to VERSION in sw.js: the "load update" button compares the two
-const APP_VERSION = 'daftari-v14';
+const APP_VERSION = 'daftari-v15';
 window.APP_BUILD = APP_VERSION;
 // highlight colours and their meanings come from Prefs (editable in the settings page)
 const hlIds = () => Prefs.colors().map(c => c.id);
@@ -28,6 +28,7 @@ const COVERS = [['#0D0D0D', '#FFFFFF'], ['#1E5BD6', '#FFFFFF'], ['#E2462C', '#FF
 
 // ---------- settings ----------
 const SET = Object.assign({ fs: 20, lh: 2, theme: 'auto', mside: 'left', autoNote: 'on', kmode: 'pages', kt: 'auto', kfont: 'thmanyah', kmargin: 'm' }, (() => { try { return JSON.parse(localStorage.getItem('maktaba.set') || '{}'); } catch (e) { return {}; } })());
+if (!SET.hstyle) { try { const o = JSON.parse(localStorage.getItem('maktaba.pages') || '{}').hk; if (['wave', 'line'].includes(o)) SET.hstyle = o; } catch (e) { /* ignore */ } }
 function saveSet() { try { localStorage.setItem('maktaba.set', JSON.stringify(SET)); } catch (e) { /* storage unavailable */ } applySet(); }
 function applySet() {
   document.documentElement.style.setProperty('--fs', SET.fs + 'px');
@@ -1060,7 +1061,7 @@ async function renderNotes() {
     const b = byId[a.book]; if (!b) continue;
     const nmap = numberMap(b.pages ? (a.pn || []) : (a.hl || []));
     for (const h of (a.hl || [])) items.push({ h, b, cid: Prefs.cid(h.c), n: nmap[h.id], nmap });
-    for (const n of (a.pn || [])) { const pi = b.pages ? b.pages.indexOf(n.k) : -1; if (pi < 0) continue; const cid = n.cid || Prefs.cid(n.col) || (n.ci != null && n.ci >= 0 ? 'c' + (n.ci + 1) : ''); items.push({ b, pdf: true, k: n.k, pi, img: n.img, cid, n: nmap[n.id], nmap, h: { id: n.id, c: cid, text: n.q || '', note: n.note, tp: n.tp, ln: n.ln, ts: n.ts } }); }
+    for (const n of (a.pn || [])) { const pi = b.pages ? b.pages.indexOf(n.k) : -1; if (pi < 0) continue; const cid = n.cid || Prefs.cid(n.col) || (n.ci != null && n.ci >= 0 ? 'c' + (n.ci + 1) : ''); items.push({ b, pdf: true, k: n.k, pi, img: n.img, cid, n: nmap[n.id], nmap, h: { id: n.id, c: cid, text: n.q || '', note: n.note, tp: n.tp, ln: n.ln, ts: n.ts, y: n.y } }); }
   }
   const counts = {}; items.forEach(x => { counts[x.b.id] = (counts[x.b.id] || 0) + 1; });
   sideStats.notes = items.length; $('#cntNotes').textContent = items.length ? ar(items.length) : '';
@@ -1074,7 +1075,11 @@ async function renderNotes() {
   let list = items.filter(x => (S.nBook === 'all' || x.b.id === S.nBook) && (!S.nColor || x.cid === S.nColor) && (!S.nTopic || x.h.tp === S.nTopic) && (!S.nOnly || x.h.note));
   $('#nOnly').setAttribute('aria-pressed', !!S.nOnly);
   const q = S.nq.trim(); if (q) list = list.filter(x => ((x.h.note || '') + ' ' + (x.pdf ? '' : (x.h.text || ''))).includes(q));
-  list.sort((a, b) => (b.h.ts || 0) - (a.h.ts || 0));
+  const bookOrder = Object.fromEntries(books.map((b, i) => [b.id, i]));
+  const place = x => x.pdf ? [x.pi, x.h.y ?? 1e9, x.h.ts || 0] : [x.h.s || 0, x.h.b1 || 0, x.h.o1 || 0, x.h.ts || 0];
+  if (SET.nsort === 'pages') list.sort((a, b) => { const d = bookOrder[a.b.id] - bookOrder[b.b.id]; if (d) return d; const pa = place(a), pb = place(b); for (let i = 0; i < pa.length; i++) if (pa[i] !== pb[i]) return pa[i] - pb[i]; return 0; });
+  else list.sort((a, b) => (b.h.ts || 0) - (a.h.ts || 0));
+  $('#nSort').querySelectorAll('[data-ns]').forEach(b => b.setAttribute('aria-pressed', (SET.nsort === 'pages' ? 'pages' : 'new') === b.dataset.ns));
   $('#nTitle').innerHTML = S.nTopic && Prefs.topic(S.nTopic) ? `<span class="tpi" aria-hidden="true">#</span>${esc(Prefs.topic(S.nTopic).name)}<button class="tpclear" id="tpClear" aria-label="كل الحواشي"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` : 'الحواشي';
   const tc0 = $('#tpClear'); if (tc0) tc0.onclick = () => { S.nTopic = ''; renderNotes(); };
   sideActive();
@@ -1089,6 +1094,7 @@ $('#nBooks').addEventListener('click', e => { const b = e.target.closest('[data-
 $('#nColors').addEventListener('click', e => { const b = e.target.closest('[data-nc]'); if (b) { S.nColor = S.nColor === b.dataset.nc ? '' : b.dataset.nc; renderNotes(); } });
 $('#nTopics').addEventListener('click', e => { const b = e.target.closest('[data-nt]'); if (b) { S.nTopic = S.nTopic === b.dataset.nt ? '' : b.dataset.nt; renderNotes(); } });
 $('#nOnly').addEventListener('click', () => { S.nOnly = !S.nOnly; renderNotes(); });
+$('#nSort').addEventListener('click', e => { const b = e.target.closest('[data-ns]'); if (!b) return; SET.nsort = b.dataset.ns; saveSet(); renderNotes(); });
 $('#nq').addEventListener('input', e => { S.nq = e.target.value; clearTimeout(S.nqT); S.nqT = setTimeout(renderNotes, 200); });
 $('#nCards').addEventListener('click', async e => {
   const tpb = e.target.closest('[data-tp]'); if (tpb) { S.nTopic = tpb.dataset.tp; S.nBook = 'all'; renderNotes(); return; }
@@ -1183,6 +1189,8 @@ async function renderSettings() {
   </section>
   <section class="sset"><h2>القراءة والكتابة</h2>
     <div class="setrow"><span>مربع الملاحظة بعد التظليل</span><div class="seg" id="sAuto"><button data-a="on" aria-pressed="${autoNote()}">يفتح تلقائياً</button><button data-a="off" aria-pressed="${!autoNote()}">عند الطلب</button></div></div>
+    <div class="setrow"><span>نوع التظليل</span><div class="seg hseg" id="sHsty">${HSTYLES.map(([k, l]) => `<button data-hs="${k}" aria-pressed="${(SET.hstyle || 'mark') === k}" style="--tipc:${Prefs.hex(S.color)}">${HS_ICON[k]}${l}</button>`).join('')}</div></div>
+    <p class="shelp">يطبّق على التظليل الجديد في الكتب وملفات PDF. تقدر تغيّره بعد من زر النوع جنب الألوان في شريط الأدوات، أو تغيّر نوع تظليل قديم بالضغط عليه.</p>
     <p class="shelp">خط القراءة وحجمه ولون الصفحة تجدها داخل القارئ من زر «Aa».</p>
   </section>
   <section class="sset"><h2>التحديثات</h2>
@@ -1196,6 +1204,7 @@ async function renderSettings() {
 let colorT = {};
 $('#settingsBody').addEventListener('click', async e => {
   const th = e.target.closest('button[data-thm]'); if (th) { setTheme(th.dataset.thm); return; }
+  const hs = e.target.closest('#sHsty [data-hs]'); if (hs) { SET.hstyle = hs.dataset.hs; saveSet(); renderSettings(); renderColors(); return; }
   const up = e.target.closest('[data-up]'), dn = e.target.closest('[data-down]');
   if (up) { Prefs.moveColor(up.dataset.up, -1); renderSettings(); return; }
   if (dn) { Prefs.moveColor(dn.dataset.down, 1); renderSettings(); return; }
@@ -1259,6 +1268,8 @@ Prefs.onChange(() => {
 // ================= API for pages.js =================
 const metaTimers = {};
 window.App = {
+  getHs: () => SET.hstyle || 'mark',
+  setHs: v => { SET.hstyle = v; saveSet(); renderColors(); },
   numberMap,
   colorLegend,
   toast,

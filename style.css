@@ -527,3 +527,13 @@ body{background:var(--app)}
 .hsb2[aria-pressed=true]{background:var(--card,#fff);box-shadow:0 1px 2px #00000026}
 .pop .hsp{display:inline-flex;gap:2px;padding:2px;border-radius:10px;background:var(--fill)}
 .pop .hsb2{width:34px;height:32px}
+
+/* notes sort + default highlight style in settings */
+.nsort{border:0;background:var(--chip);padding:2px}
+.nsort button{min-height:30px;font-size:13px;padding:0 12px}
+.hseg button{display:inline-flex;align-items:center;gap:6px}
+.hseg svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+.hseg .hsb{fill:var(--tipc,#E9C94A);stroke:none;opacity:.5}
+.hseg .hsl{stroke:var(--tipc,#E9C94A);stroke-width:2.4}
+.hseg button[aria-pressed=true] .hsl{stroke:var(--tipc,#E9C94A)}
+@media (max-width:760px){.setrow:has(.hseg){flex-wrap:wrap}}
