@@ -1,5 +1,5 @@
 /* pages.js — page view for PDFs and notebooks: write anywhere on the page with the pencil */
-window.PAGES_BUILD = 'daftari-v12';
+window.PAGES_BUILD = 'daftari-v13';
 (function () {
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -146,11 +146,17 @@ window.PAGES_BUILD = 'daftari-v12';
   function syncIndex(k) {
     if (!P.ann) return;
     // every highlight shows in the notes page, with or without a written note
-    const notes = P.docs[k].st.filter(x => x.t === 'hl' || x.note || x.tp).map(x => ({ id: x.id, k, note: x.note || '', img: x.img || null, col: x.t === 'hl' ? hlColor(x) : x.c, cid: x.t === 'hl' ? hlCid(x) : '', tp: x.tp || undefined, ts: x.ts || now() }));
-    const old = P.ann.pn || []; const pn = old.filter(x => x.k !== k).concat(notes);
+    const old = P.ann.pn || []; const oldTs = new Map(old.map(x => [x.id, x.ts]));
+    const notes = P.docs[k].st.filter(x => x.t === 'hl' || x.note || x.tp).map(x => ({ id: x.id, k, note: x.note || '', img: x.img || null, col: x.t === 'hl' ? hlColor(x) : x.c, cid: x.t === 'hl' ? hlCid(x) : '', tp: x.tp || undefined, ln: x.ln && x.ln.length ? x.ln : undefined, ts: x.ts || oldTs.get(x.id) || now() }));
+    const pn = old.filter(x => x.k !== k).concat(notes);
     if (JSON.stringify(pn) === JSON.stringify(old)) return;
+    const before = JSON.stringify(numbers());
     P.ann.pn = pn; saveAnnDoc(800);
+    // a highlight added or removed shifts the numbers on other pages too
+    if (JSON.stringify(numbers()) !== before) Object.keys(P.docs).forEach(key => drawPage(key));
   }
+  // every highlight is numbered 1, 2, 3… in the order it was made
+  function numbers() { return App.numberMap(P.ann && P.ann.pn ? P.ann.pn : []); }
   function saveAnnDoc(ms) { Store.saveAnn(P.meta.id, { hl: P.ann.hl || [], pn: P.ann.pn || [], pos: P.ann.pos || null, pct: P.ann.pct || 0, upd: now() }, ms); }
   function patchStroke(k, id, patch) { P.docs[k].st = P.docs[k].st.map(x => x.id === id ? Object.assign({}, x, patch) : x); drawPage(k); savePageInk(k); }
   function bboxOf(st) { let x1 = 1e9, y1 = 1e9, x2 = -1e9, y2 = -1e9; for (let i = 0; i < st.p.length; i += 3) { x1 = Math.min(x1, st.p[i]); x2 = Math.max(x2, st.p[i]); y1 = Math.min(y1, st.p[i + 1]); y2 = Math.max(y2, st.p[i + 1]); } const h = st.w / 2; return [x1 - h, y1 - h, x2 + h, y2 + h]; }
@@ -242,14 +248,18 @@ window.PAGES_BUILD = 'daftari-v12';
     if (!st.img) snap = snapCanvas(k, st);
     const image = st.img ? imgSrc(st.img) : (snap ? snap.toDataURL('image/jpeg', 0.8) : '');
     const nm = st.t === 'hl' ? Prefs.name(hlCid(st)) : '';
-    App.noteBox({ x, y, fresh, image, value: st.note, topic: st.tp, title: 'ملاحظة على صفحة ' + ar(idx + 1) + (nm ? ' · ' + nm : ''),
+    const nums = numbers(); const n = nums[id];
+    const options = (P.ann && P.ann.pn ? P.ann.pn : []).filter(q => q.id !== id && nums[q.id]).sort((a, b) => nums[a.id] - nums[b.id]).map(q => ({ id: q.id, n: nums[q.id], label: 'صفحة ' + ar(P.meta.pages.indexOf(q.k) + 1) + (q.note ? ' · ' + q.note.slice(0, 50) : '') }));
+    App.noteBox({ x, y, fresh, image, value: st.note, topic: st.tp, title: (n ? 'حاشية ' + ar(n) + ' · ' : '') + 'صفحة ' + ar(idx + 1) + (nm ? ' · ' + nm : ''),
+      links: { value: st.ln || [], options }, onGo: lid => { const q = (P.ann.pn || []).find(z => z.id === lid); if (q) { goToKey(q.k); setTimeout(() => flashMarker(lid), 600); } },
       onSave: (v, ex) => setStrokeNote(k, id, v, snap, ex), onDelete: () => setStrokeNote(k, id, '') });
   }
   async function setStrokeNote(k, id, v, snap, ex) {
     const old = P.docs[k].st.find(z => z.id === id) || {};
     const tp = ex ? (ex.topic || undefined) : old.tp;
-    patchStroke(k, id, { note: v || undefined, tp, q: undefined, ts: now() });
-    if (!v && !tp) return;
+    const ln = ex && ex.links ? (ex.links.length ? ex.links : undefined) : old.ln;
+    patchStroke(k, id, { note: v || undefined, tp, ln, q: undefined, ts: old.ts || now() });
+    if (!v && !tp && !ln) return;
     toast(tp && Prefs.topic(tp) ? 'حُفظت في الحواشي، ضمن «' + Prefs.topic(tp).name + '»' : 'حُفظت الملاحظة في الحواشي');
     const cur = P.docs[k].st.find(z => z.id === id); if (!cur || cur.img) return;
     const c = snap || snapCanvas(k, cur); if (!c) return;
@@ -272,6 +282,7 @@ window.PAGES_BUILD = 'daftari-v12';
     }, 60);
   }
   function backfillSnaps(k) { const d = P.docs[k]; if (!d) return; d.st.filter(x => x.t === 'hl' && !x.img).slice(0, 12).forEach(x => queueSnap(k, x.id)); }
+  function flashMarker(id) { const g = el.pgList.querySelector(`.nmk[data-n="${CSS.escape(id)}"]`); if (!g) return; g.classList.add('flash'); setTimeout(() => g.classList.remove('flash'), 1600); }
   function goToKey(k) { requestAnimationFrame(() => requestAnimationFrame(() => { const i = P.meta ? P.meta.pages.indexOf(k) : -1; if (i >= 0) scrollToPage(i, 0); })); }
 
   // ---------- drawing ----------
@@ -293,7 +304,13 @@ window.PAGES_BUILD = 'daftari-v12';
     const pg = el.pgList.querySelector(`.pg[data-k="${CSS.escape(k)}"]`); if (!pg) return;
     const d = P.docs[k]; const svg = pg.querySelector('.pink');
     const hl = d.st.filter(s => s.t === 'hl'), pen = d.st.filter(s => s.t !== 'hl');
-    const mk = d.st.filter(s => s.note || s.tp).map(s => { const bb = bboxOf(s); const x = Math.min(W - 140, bb[2] + 30), y = Math.max(140, bb[1] - 40); return `<g class="nmk" data-n="${esc(s.id)}" transform="translate(${x},${y})"><circle r="125" fill="#0D0D0D"/><path d="M-58,-38h116M-58,4h116M-58,46h70" stroke="#fff" stroke-width="20" stroke-linecap="round" fill="none"/></g>`; }).join('');
+    const nums = numbers();
+    const mk = d.st.filter(s => s.t === 'hl' || s.note || s.tp).map(s => {
+      const bb = bboxOf(s); const x = Math.min(W - 140, bb[2] + 40), y = Math.max(140, bb[1] - 30);
+      const n = nums[s.id]; const full = s.note || s.tp || (s.ln && s.ln.length);
+      const label = n ? ar(n) : '•';
+      return `<g class="nmk" data-n="${esc(s.id)}" transform="translate(${x},${y})"><circle r="${label.length > 1 ? 150 : 125}" fill="${full ? '#0D0D0D' : '#ffffff'}" stroke="#0D0D0D" stroke-width="18"/><text y="52" text-anchor="middle" font-size="150" font-weight="700" font-family="Thmanyah Sans, sans-serif" fill="${full ? '#ffffff' : '#0D0D0D'}">${label}</text></g>`;
+    }).join('');
     svg.innerHTML = hl.map(s => strokeSvg(s)).join('') + pen.map(s => strokeSvg(s)).join('') + mk;
   }
   const canDraw = e => e.pointerType === 'pen' || e.pointerType === 'mouse' || (P.finger && e.pointerType === 'touch');
@@ -337,11 +354,28 @@ window.PAGES_BUILD = 'daftari-v12';
     if (d.erase) { if (d.removed.length) { const k = d.k, rem = d.removed; pushOp({ u: () => { P.docs[k].st = P.docs[k].st.concat(rem); drawPage(k); savePageInk(k); }, r: () => { const ids = new Set(rem.map(x => x.id)); P.docs[k].st = P.docs[k].st.filter(x => !ids.has(x.id)); drawPage(k); savePageInk(k); } }); } return; }
     const live = d.pg.querySelector('#pgLive'); if (live) live.remove();
     if (d.st.p.length < 3) return;
-    const st = Object.assign({ id: uid() }, d.st); const k = d.k;
+    const st = Object.assign({ id: uid(), ts: now() }, d.st); const k = d.k;
+    if (st.t === 'hl') straighten(st);
     const apply = add => { if (add) P.docs[k].st = P.docs[k].st.concat([st]); else P.docs[k].st = P.docs[k].st.filter(x => x.id !== st.id); drawPage(k); savePageInk(k); };
     apply(true); pushOp({ u: () => apply(false), r: () => apply(true) });
     if (st.t === 'hl' && App.autoNote() && st.p.length >= 9) openStrokeNote(k, st.id, e.clientX, e.clientY, true);
     if (st.t === 'hl') queueSnap(k, st.id);
+  }
+  // a highlighter line drawn by hand comes out straight, and level when it is nearly level
+  function straighten(st) {
+    const p = st.p, n = p.length / 3; if (n < 3) return;
+    const x0 = p[0], y0 = p[1], x1 = p[p.length - 3], y1 = p[p.length - 2];
+    const L = Math.hypot(x1 - x0, y1 - y0); if (L < st.w * 1.5) return;
+    let dev = 0, back = 0, prevX = x0; const dir = Math.sign(x1 - x0) || 1;
+    for (let i = 0; i < p.length; i += 3) {
+      const d = Math.abs((y1 - y0) * p[i] - (x1 - x0) * p[i + 1] + x1 * y0 - y1 * x0) / L; if (d > dev) dev = d;
+      if ((p[i] - prevX) * dir < -st.w * 0.6) back++; prevX = p[i];
+    }
+    if (back > 1 || dev > Math.max(st.w * 0.75, L * 0.09)) return; // a scribble or a curve stays as drawn
+    let ya = y0, yb = y1;
+    if (Math.abs(y1 - y0) < L * 0.1) { let sy = 0; for (let i = 1; i < p.length; i += 3) sy += p[i]; ya = yb = Math.round(sy / n); }
+    const pr = Math.round(p.filter((v, i) => i % 3 === 2).reduce((a, b) => a + b, 0) / n);
+    st.p = [x0, ya, pr, Math.round((x0 + x1) / 2), Math.round((ya + yb) / 2), pr, x1, yb, pr];
   }
   function onTap(e) {
     if (lastType !== 'touch' || P.finger) return;

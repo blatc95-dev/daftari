@@ -7,7 +7,7 @@ const ar = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
 const now = () => Date.now();
 const uidGen = () => Math.random().toString(36).slice(2, 10) + now().toString(36).slice(-4);
 // keep equal to VERSION in sw.js: the "load update" button compares the two
-const APP_VERSION = 'daftari-v12';
+const APP_VERSION = 'daftari-v13';
 window.APP_BUILD = APP_VERSION;
 // highlight colours and their meanings come from Prefs (editable in the settings page)
 const hlIds = () => Prefs.colors().map(c => c.id);
@@ -392,7 +392,9 @@ function saveMetaSoon(nowFlag) {
 }
 
 function blockTag(k) { return k === 'h' ? 'h2' : k === 'q' ? 'blockquote' : 'p'; }
-function noteNumbers() { const map = {}; let n = 0; S.ann.hl.filter(h => h.s === S.sec && h.note).sort((a, b) => a.b2 - b.b2 || a.o2 - b.o2).forEach(h => { map[h.id] = ++n; }); return map; }
+// every highlight in a book is numbered 1, 2, 3… in the order it was made
+function numberMap(list) { const map = {}; (list || []).slice().sort((a, b) => (a.ts || 0) - (b.ts || 0) || String(a.id).localeCompare(String(b.id))).forEach((h, i) => { map[h.id] = i + 1; }); return map; }
+function noteNumbers() { return numberMap(S.ann.hl); }
 function blockInner(i, nums, live) {
   const s = S.book.sections[S.sec].b[i][1];
   const hls = S.ann.hl.filter(h => h.s === S.sec && h.b1 <= i && h.b2 >= i);
@@ -411,8 +413,8 @@ function blockInner(i, nums, live) {
       if (!cover.length) { html += seg; continue; }
       const top = cover[cover.length - 1].h;
       html += `<mark class="hlm${top.u ? ' u' : ''}${top === live ? ' live' : ''}" style="--hb:${Prefs.fill(top.c)};--hc:${Prefs.hex(top.c)}" data-h="${esc(top.id)}">${seg}</mark>`;
-      const ends = cover.filter(r => r.h.note && r.h.b2 === i && r.z === z && nums[r.h.id]);
-      ends.forEach(r => { html += `<sup class="nb" data-h="${esc(r.h.id)}">${ar(nums[r.h.id])}</sup>`; });
+      const ends = cover.filter(r => r.h !== live && r.h.b2 === i && r.z === z && nums[r.h.id]);
+      ends.forEach(r => { html += `<sup class="nb${r.h.note || r.h.tp || (r.h.ln && r.h.ln.length) ? ' full' : ''}" data-h="${esc(r.h.id)}">${ar(nums[r.h.id])}</sup>`; });
     }
   }
   const ink = S.ink[S.sec];
@@ -765,6 +767,7 @@ function noteBox(o) {
     ${o.image ? `<img class="nbimg" src="${o.image}"${snapWAttr(o.image)} alt="لقطة من المقطع المظلل">` : ''}
     <textarea id="nbT" rows="3" placeholder="اكتب ملاحظتك هنا، أو اكتب عليها بالقلم مباشرة">${esc(o.value || '')}</textarea>
     <div class="nbtp"><label for="nbTp">الموضوع</label><select id="nbTp"><option value="">بدون موضوع</option>${Prefs.topics().map(t => `<option value="${esc(t.id)}"${t.id === o.topic ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}<option value="__new">+ موضوع جديد…</option></select><input id="nbTpNew" type="text" placeholder="اكتب اسم الموضوع" hidden></div>
+    ${o.links ? `<div class="nbln"><span class="nbll">مرتبطة بـ</span><span class="nblc" id="nbLc"></span><button class="nbadd" id="nbLadd" type="button">+ ربط بحاشية</button></div><div class="nbpick" id="nbPick" hidden></div>` : ''}
     <div class="nbr">${o.value && o.onDelete ? '<button class="btn ghost" data-nb="del">احذف الملاحظة</button>' : ''}<span style="flex:1"></span><button class="btn ghost" data-nb="skip">${o.fresh ? 'تخطَّ' : 'إلغاء'}</button><button class="btn" data-nb="ok">حفظ</button></div>`;
   b.hidden = false;
   const w = b.offsetWidth, h = b.offsetHeight, vh = (window.visualViewport ? visualViewport.height : window.innerHeight);
@@ -774,6 +777,14 @@ function noteBox(o) {
   const t = $('#nbT');
   try { t.focus({ preventScroll: true }); } catch (e) { t.focus(); }
   const original = (o.value || '').trim(), origTopic = o.topic || '';
+  const origLinks = o.links ? (o.links.value || []).slice() : []; let links = origLinks.slice();
+  const optById = {}; if (o.links) o.links.options.forEach(q => { optById[q.id] = q; });
+  const drawLinks = () => {
+    const lc = $('#nbLc'); if (!lc) return;
+    links = links.filter(id => optById[id]);
+    lc.innerHTML = links.length ? links.map(id => `<span class="lchip"><button type="button" data-lgo="${esc(id)}" title="اذهب إليها">${ar(optById[id].n)}</button><button type="button" data-lrm="${esc(id)}" aria-label="أزل الربط"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></span>`).join('') : '<span class="nbln0">لا شيء</span>';
+  };
+  drawLinks();
   const tpSel = $('#nbTp'), tpNew = $('#nbTpNew');
   tpSel.onchange = () => { const isNew = tpSel.value === '__new'; tpNew.hidden = !isNew; if (isNew) tpNew.focus(); };
   tpNew.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); t.focus(); } };
@@ -784,11 +795,22 @@ function noteBox(o) {
     let topic = tpSel.value;
     if (topic === '__new') topic = tpNew.value.trim() ? Prefs.addTopic(tpNew.value) : origTopic;
     b.hidden = true; b.innerHTML = '';
-    if (save && (v !== original || topic !== origTopic)) o.onSave(v, { topic });
+    const linksChanged = JSON.stringify(links) !== JSON.stringify(origLinks);
+    if (save && (v !== original || topic !== origTopic || linksChanged)) o.onSave(v, { topic, links: o.links ? links : undefined });
   };
   const outside = e => { if (!b.contains(e.target)) close(true); };
   setTimeout(() => document.addEventListener('pointerdown', outside, true), 0);
   b.onclick = e => {
+    const lad = e.target.closest('#nbLadd');
+    if (lad) {
+      const pk = $('#nbPick'); if (!pk.hidden) { pk.hidden = true; return; }
+      const opts = o.links.options.filter(q => !links.includes(q.id));
+      pk.innerHTML = opts.length ? opts.map(q => `<button type="button" class="pkr" data-lpick="${esc(q.id)}"><b>${ar(q.n)}</b><span>${esc(q.label || '')}</span></button>`).join('') : '<p class="pk0">ما فيه حواشي ثانية في هذا الكتاب بعد.</p>';
+      pk.hidden = false; return;
+    }
+    const lp = e.target.closest('[data-lpick]'); if (lp) { links.push(lp.dataset.lpick); $('#nbPick').hidden = true; drawLinks(); return; }
+    const lr = e.target.closest('[data-lrm]'); if (lr) { links = links.filter(id => id !== lr.dataset.lrm); drawLinks(); return; }
+    const lg = e.target.closest('[data-lgo]'); if (lg) { close(true); if (o.onGo) o.onGo(lg.dataset.lgo); return; }
     const a = e.target.closest('[data-nb]'); if (!a) return;
     if (a.dataset.nb === 'ok') close(true);
     else if (a.dataset.nb === 'skip') close(false);
@@ -829,12 +851,25 @@ const snapWAttr = u => snapW.has(u) ? ` width="${snapW.get(u)}"` : '';
 function openHlNote(h, x, y, fresh) {
   const setNote = (v, ex) => {
     const cur = S.ann.hl.find(z => z.id === h.id); if (!cur) return;
-    const patch = { note: v || undefined, ts: now() }; if (ex) patch.tp = ex.topic || undefined;
+    const patch = { note: v || undefined, ts: cur.ts || now() }; if (ex) { patch.tp = ex.topic || undefined; if (ex.links) patch.ln = ex.links.length ? ex.links : undefined; }
     hlOp([Object.assign({}, cur, patch)], [cur]);
     if (v || (ex && ex.topic)) toast(ex && ex.topic && Prefs.topic(ex.topic) ? 'حُفظت في الحواشي، ضمن «' + Prefs.topic(ex.topic).name + '»' : 'حُفظت الملاحظة في الحواشي');
   };
   const nm = Prefs.name(h.c);
-  noteBox({ x, y, fresh, image: textSnap(h.text || textOf(h), h.c, h.u, S.book && S.book.dir), value: h.note, topic: h.tp, title: nm ? 'ملاحظة على: ' + nm : 'ملاحظة', onSave: setNote, onDelete: () => setNote('') });
+  const nums = noteNumbers(); const n = nums[h.id];
+  const options = S.ann.hl.filter(z => z.id !== h.id && nums[z.id]).sort((a, b) => nums[a.id] - nums[b.id]).map(z => ({ id: z.id, n: nums[z.id], label: (z.text || textOf(z) || '').slice(0, 60) }));
+  noteBox({ x, y, fresh, image: textSnap(h.text || textOf(h), h.c, h.u, S.book && S.book.dir), value: h.note, topic: h.tp, title: (n ? 'حاشية ' + ar(n) + ' · ' : '') + (nm || 'ملاحظة'),
+    links: { value: h.ln || [], options }, onGo: goToHl, onSave: setNote, onDelete: () => setNote('') });
+}
+// jump to a highlight in the open book and make it blink
+async function goToHl(id) {
+  const h = S.ann.hl.find(z => z.id === id); if (!h) return;
+  if (h.s !== S.sec || paged()) await renderSection(h.s, h.b1);
+  setTimeout(() => {
+    const m = text.querySelector(`mark[data-h="${CSS.escape(id)}"]`); if (!m) return;
+    if (!paged()) m.scrollIntoView({ block: 'center' });
+    text.querySelectorAll(`mark[data-h="${CSS.escape(id)}"]`).forEach(x => { x.classList.add('flash'); setTimeout(() => x.classList.remove('flash'), 1600); });
+  }, 120);
 }
 
 // ---------- popovers ----------
@@ -1007,10 +1042,12 @@ async function renderNotes() {
   const items = [];
   for (const a of anns) {
     const b = byId[a.book]; if (!b) continue;
-    for (const h of (a.hl || [])) items.push({ h, b, cid: Prefs.cid(h.c) });
-    for (const n of (a.pn || [])) { const pi = b.pages ? b.pages.indexOf(n.k) : -1; if (pi < 0) continue; const cid = n.cid || Prefs.cid(n.col) || (n.ci != null && n.ci >= 0 ? 'c' + (n.ci + 1) : ''); items.push({ b, pdf: true, k: n.k, pi, img: n.img, cid, h: { id: n.id, c: cid, text: n.q || '', note: n.note, tp: n.tp, ts: n.ts } }); }
+    const nmap = numberMap(b.pages ? (a.pn || []) : (a.hl || []));
+    for (const h of (a.hl || [])) items.push({ h, b, cid: Prefs.cid(h.c), n: nmap[h.id], nmap });
+    for (const n of (a.pn || [])) { const pi = b.pages ? b.pages.indexOf(n.k) : -1; if (pi < 0) continue; const cid = n.cid || Prefs.cid(n.col) || (n.ci != null && n.ci >= 0 ? 'c' + (n.ci + 1) : ''); items.push({ b, pdf: true, k: n.k, pi, img: n.img, cid, n: nmap[n.id], nmap, h: { id: n.id, c: cid, text: n.q || '', note: n.note, tp: n.tp, ln: n.ln, ts: n.ts } }); }
   }
   const counts = {}; items.forEach(x => { counts[x.b.id] = (counts[x.b.id] || 0) + 1; });
+  sideStats.notes = items.length; $('#cntNotes').textContent = items.length ? ar(items.length) : '';
   const cc = {}; items.forEach(x => { cc[x.cid] = (cc[x.cid] || 0) + 1; });
   const tc = {}; items.forEach(x => { if (x.h.tp) tc[x.h.tp] = (tc[x.h.tp] || 0) + 1; });
   if (S.nTopic && !Prefs.topic(S.nTopic)) S.nTopic = '';
@@ -1027,9 +1064,10 @@ async function renderNotes() {
   sideActive();
   S.nList = list;
   const imgSrc = v => !v ? '' : (/^data:image\/jpeg;base64,/.test(v) ? v : (/^[a-z0-9]{32}$/.test(v) ? '/_blob/' + v : ''));
-  $('#nCards').innerHTML = list.length ? list.map((x, i) => `<article class="ncard"><div class="ref"><span class="dot" style="background:${Prefs.hex(x.cid)}" title="${esc(Prefs.name(x.cid))}"></span>${esc(x.b.title)}${x.pdf ? ' · صفحة ' + ar(x.pi + 1) : ''}${x.h.tp && Prefs.topic(x.h.tp) ? `<button class="tpchip" data-tp="${esc(x.h.tp)}">#${esc(Prefs.topic(x.h.tp).name)}</button>` : ''}</div>
+  $('#nCards').innerHTML = list.length ? list.map((x, i) => `<article class="ncard" data-card="${esc(x.b.id + '|' + x.h.id)}"><div class="ref">${x.n ? `<span class="nnum" title="رقم الحاشية في الكتاب">${ar(x.n)}</span>` : ''}<span class="dot" style="background:${Prefs.hex(x.cid)}" title="${esc(Prefs.name(x.cid))}"></span>${esc(x.b.title)}${x.pdf ? ' · صفحة ' + ar(x.pi + 1) : ''}${x.h.tp && Prefs.topic(x.h.tp) ? `<button class="tpchip" data-tp="${esc(x.h.tp)}">#${esc(Prefs.topic(x.h.tp).name)}</button>` : ''}</div>
     ${x.pdf ? (imgSrc(x.img) ? `<img class="nimg" src="${imgSrc(x.img)}" alt="لقطة من الصفحة">` : '') : (u => `<img class="nimg" src="${u}"${snapWAttr(u)} alt="لقطة من المقطع المظلل">`)(textSnap(x.h.text || '', x.h.c, x.h.u, x.b.dir))}${x.h.note ? `<div class="note">${esc(x.h.note)}</div>` : ''}
-    <div class="acts"><button class="btn" data-go="${i}">افتح في الكتاب</button><button class="btn ghost" data-cp="${i}">نسخ</button></div></article>`).join('') : `<p class="empty">${items.length ? 'لا حواشي تطابق هذه التصفية.' : 'لا حواشي بعد. افتح كتاباً وظلّل ما يهمك، وسيظهر هنا.'}</p>`;
+    ${(x.h.ln || []).filter(id => x.nmap[id]).length ? `<div class="nlinks"><span>مرتبطة بـ</span>${x.h.ln.filter(id => x.nmap[id]).map(id => `<button class="lk" data-lk="${esc(x.b.id + '|' + id)}">${ar(x.nmap[id])}</button>`).join('')}</div>` : ''}
+    <div class="acts"><button class="btn" data-go="${i}">افتح في الكتاب</button><button class="btn ghost" data-cp="${i}">نسخ</button><span style="flex:1"></span><button class="btn ghost del" data-del="${i}">حذف</button></div></article>`).join('') : `<p class="empty">${items.length ? 'لا حواشي تطابق هذه التصفية.' : 'لا حواشي بعد. افتح كتاباً وظلّل ما يهمك، وسيظهر هنا.'}</p>`;
 }
 $('#nBooks').addEventListener('click', e => { const b = e.target.closest('[data-nb]'); if (b) { S.nBook = b.dataset.nb; renderNotes(); } });
 $('#nColors').addEventListener('click', e => { const b = e.target.closest('[data-nc]'); if (b) { S.nColor = S.nColor === b.dataset.nc ? '' : b.dataset.nc; renderNotes(); } });
@@ -1038,10 +1076,38 @@ $('#nOnly').addEventListener('click', () => { S.nOnly = !S.nOnly; renderNotes();
 $('#nq').addEventListener('input', e => { S.nq = e.target.value; clearTimeout(S.nqT); S.nqT = setTimeout(renderNotes, 200); });
 $('#nCards').addEventListener('click', async e => {
   const tpb = e.target.closest('[data-tp]'); if (tpb) { S.nTopic = tpb.dataset.tp; S.nBook = 'all'; renderNotes(); return; }
+  const lk = e.target.closest('[data-lk]');
+  if (lk) {
+    const key = lk.dataset.lk; let card = $('#nCards').querySelector(`[data-card="${CSS.escape(key)}"]`);
+    if (!card) { S.nBook = key.split('|')[0]; S.nColor = ''; S.nTopic = ''; S.nOnly = false; $('#nOnly').setAttribute('aria-pressed', 'false'); await renderNotes(); card = $('#nCards').querySelector(`[data-card="${CSS.escape(key)}"]`); }
+    if (card) { card.scrollIntoView({ block: 'center', behavior: 'smooth' }); card.classList.add('flash'); setTimeout(() => card.classList.remove('flash'), 1600); }
+    return;
+  }
+  const dl = e.target.closest('[data-del]');
+  if (dl) { const x = S.nList[+dl.dataset.del]; if (x) deleteNote(x); return; }
   const g = e.target.closest('[data-go]'), c = e.target.closest('[data-cp]');
   if (c) { const x = S.nList[+c.dataset.cp]; copyText([x.pdf ? '' : (x.h.text || ''), x.h.note || ''].filter(Boolean).join('\n') + '\n— ' + x.b.title + (x.pdf ? '، صفحة ' + ar(x.pi + 1) : '')); }
   if (g) { const x = S.nList[+g.dataset.go]; if (x.pdf) { await openBook(x.b); Pages.goToKey(x.k); return; } await openBook(x.b); if (S.book) await renderSection(x.h.s, x.h.b1); }
 });
+// delete a highlight and its note from the notes page
+async function deleteNote(x) {
+  const ok = await confirmBox('حذف الحاشية' + (x.n ? ' ' + ar(x.n) : '') + '؟', 'يُحذف التظليل وملاحظته من الكتاب في كل أجهزتك.', 'احذف', true);
+  if (!ok) return;
+  try {
+    const a = await Store.loadAnn(x.b.id);
+    const drop = list => (list || []).filter(z => z.id !== x.h.id).map(z => z.ln && z.ln.includes(x.h.id) ? Object.assign({}, z, { ln: z.ln.filter(id => id !== x.h.id) }) : z);
+    if (x.pdf) {
+      const d = await Store.loadPage(x.b.id, x.k);
+      const st = (d.st || []).filter(z => z.id !== x.h.id).map(z => z.ln && z.ln.includes(x.h.id) ? Object.assign({}, z, { ln: z.ln.filter(id => id !== x.h.id) }) : z);
+      Store.savePage(x.b.id, x.k, { st, upd: now() });
+    }
+    Store.saveAnn(x.b.id, Object.assign({}, a, { hl: drop(a.hl), pn: drop(a.pn), upd: now() }), 0);
+    Store.flushAll();
+    const card = $('#nCards').querySelector(`[data-card="${CSS.escape(x.b.id + '|' + x.h.id)}"]`); if (card) card.remove();
+    toast('حُذفت الحاشية');
+    setTimeout(() => { if (document.body.dataset.view === 'notes') renderNotes(); sideCounts(); }, 1200);
+  } catch (err) { toast('ما قدرت أحذفها الحين'); }
+}
 $('#copyAll').onclick = () => {
   const list = S.nList || []; if (!list.length) { toast('لا حواشي لنسخها'); return; }
   const groups = {}; list.forEach(x => { (groups[x.b.title] = groups[x.b.title] || []).push(x); });
@@ -1177,6 +1243,7 @@ Prefs.onChange(() => {
 // ================= API for pages.js =================
 const metaTimers = {};
 window.App = {
+  numberMap,
   colorLegend,
   toast,
   confirm: confirmBox,
