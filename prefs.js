@@ -55,6 +55,8 @@
     return data.colors.find(x => x.id === id) || (typeof c === 'string' && c[0] === '#' ? { id: '', hex: c, name: '' } : { id, hex: '#9A988F', name: 'لون محذوف' });
   }
   const hex = c => color(c).hex;
+  // how the colour is drawn: 'mark' (highlighter), 'wave' (wavy line) or 'line' (straight line)
+  const style = c => { const s = color(c).st; return s === 'wave' || s === 'line' ? s : 'mark'; };
   const name = c => color(c).name;
   function rgb(h) { const m = /^#?([0-9a-f]{6})$/i.exec(h || ''); if (!m) return [154, 152, 143]; const n = parseInt(m[1], 16); return [n >> 16, (n >> 8) & 255, n & 255]; }
   const eink = () => document.documentElement.getAttribute('data-theme') === 'eink';
@@ -67,7 +69,7 @@
     return `rgba(${r},${g},${b},${a == null ? (dark ? 0.5 : 0.34) : a})`;
   }
   function addColor(hexv, nm) { const c = { id: 'c' + uid(), hex: hexv || '#E9C94A', name: clean(nm) || 'لون جديد' }; data.colors.push(c); save(); return c.id; }
-  function updateColor(id, patch) { data.colors = data.colors.map(c => c.id === id ? Object.assign({}, c, patch.name != null ? { name: clean(patch.name) } : {}, patch.hex ? { hex: patch.hex.toUpperCase() } : {}) : c); save(); }
+  function updateColor(id, patch) { data.colors = data.colors.map(c => c.id === id ? Object.assign({}, c, patch.name != null ? { name: clean(patch.name) } : {}, patch.hex ? { hex: patch.hex.toUpperCase() } : {}, ['mark', 'wave', 'line'].includes(patch.st) ? { st: patch.st } : {}) : c); save(); }
   function removeColor(id) { if (data.colors.length <= 1) return false; data.colors = data.colors.filter(c => c.id !== id); save(); return true; }
   function moveColor(id, dir) { const i = data.colors.findIndex(c => c.id === id), j = i + dir; if (i < 0 || j < 0 || j >= data.colors.length) return; const a = data.colors.slice(); [a[i], a[j]] = [a[j], a[i]]; data.colors = a; save(); }
 
@@ -82,5 +84,5 @@
   function renameTopic(id, nm) { nm = clean(nm); if (!nm) return; data.topics = data.topics.map(t => t.id === id ? Object.assign({}, t, { name: nm }) : t); save(); }
   function removeTopic(id) { data.topics = data.topics.filter(t => t.id !== id); save(); }
 
-  window.Prefs = { init, colors, cid, color, hex, name, fill, addColor, updateColor, removeColor, moveColor, topics, topic, addTopic, renameTopic, removeTopic, onChange: f => listeners.add(f) };
+  window.Prefs = { init, colors, cid, color, hex, name, style, fill, addColor, updateColor, removeColor, moveColor, topics, topic, addTopic, renameTopic, removeTopic, onChange: f => listeners.add(f) };
 })();

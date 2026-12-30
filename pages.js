@@ -1,5 +1,5 @@
 /* pages.js — page view for PDFs and notebooks: write anywhere on the page with the pencil */
-window.PAGES_BUILD = 'daftari-v15';
+window.PAGES_BUILD = 'daftari-v16';
 (function () {
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -20,8 +20,6 @@ window.PAGES_BUILD = 'daftari-v15';
 
   const P = { meta: null, pdf: null, aspect: 1.414, aspects: {}, zoom: 1, tool: 'pen', pc: 0, hc: 0, ps: 1, hs: 1, docs: {}, upd: {}, undo: [], redo: [], unsub: [], finger: false, rendered: new Map(), cur: 0 };
   try { const s = JSON.parse(localStorage.getItem('maktaba.pages') || '{}'); Object.assign(P, { pc: s.pc || 0, hc: typeof s.hc === 'string' ? s.hc : 'c' + ((s.hc || 0) + 1), ps: s.ps ?? 1, hs: s.hs ?? 1, finger: false, tool: s.tool || 'pen' }); } catch (e) { /* defaults */ }
-  const getHk = () => (window.App && App.getHs) ? App.getHs() : 'mark';
-  const setHk = v => { if (window.App && App.setHs) App.setHs(v); };
   const saveTools = () => { try { localStorage.setItem('maktaba.pages', JSON.stringify({ pc: P.pc, hc: P.hc, ps: P.ps, hs: P.hs, finger: P.finger, tool: P.tool })); } catch (e) { /* ignore */ } };
 
   const el = {};
@@ -207,16 +205,18 @@ window.PAGES_BUILD = 'daftari-v15';
   }
   function strokePathD(st, live) {
     const pts = Ink.toPoints(st.p);
-    if (st.t === 'hl') return st.k === 'wave' ? wavePath(pts) : Ink.linePath(pts);
+    if (st.t === 'hl') return kOf(st) === 'wave' ? wavePath(pts) : Ink.linePath(pts);
     return Ink.penPath(pts, penSize(st), { simulate: Ink.simulated(st.p), live });
   }
-  const hlWidth = st => st.k === 'wave' ? WAVE_W : st.k === 'line' ? LINE_W : st.w;
-  const hlAlpha = st => st.k ? 0.95 : 0.42;
+  // a highlight's style: its own k (older strokes), else its colour's style
+  const kOf = st => st.k || (st.t === 'hl' ? (s => s === 'mark' ? '' : s)(Prefs.style(hlCid(st))) : '');
+  const hlWidth = st => kOf(st) === 'wave' ? WAVE_W : kOf(st) === 'line' ? LINE_W : st.w;
+  const hlAlpha = st => kOf(st) ? 0.95 : 0.42;
   function snapCanvas(k, st) {
     const pg = el.pgList.querySelector(`.pg[data-k="${CSS.escape(k)}"]`); if (!pg) return null;
     const H = W * (pg.clientHeight / pg.clientWidth);
     const bb = bboxOf(st);
-    const x1 = Math.max(0, bb[0] - 260), x2 = Math.min(W, bb[2] + 260), y1 = Math.max(0, bb[1] - 150), y2 = Math.min(H, bb[3] + 150);
+    const x1 = Math.max(0, bb[0] - 260), x2 = Math.min(W, bb[2] + 260), y1 = Math.max(0, bb[1] - (kOf(st) ? 520 : 150)), y2 = Math.min(H, bb[3] + (kOf(st) ? 90 : 150)); // a line sits under its text: take the text above it
     const outW = Math.min(1100, Math.round((x2 - x1) / W * Math.max(pg.clientWidth, 380) * 1.6)); const s = outW / (x2 - x1); const outH = Math.round((y2 - y1) * s);
     if (outW < 10 || outH < 10) return null;
     const out = document.createElement('canvas'); out.width = outW; out.height = outH;
@@ -315,7 +315,7 @@ window.PAGES_BUILD = 'daftari-v15';
   function livePath(pg, st) {
     const svg = pg.querySelector('.pink'); let lp = svg.querySelector('#pgLive');
     if (!lp) { lp = document.createElementNS('http://www.w3.org/2000/svg', 'path'); lp.id = 'pgLive'; svg.appendChild(lp); }
-    if (st.t === 'hl') { lp.setAttribute('fill', 'none'); lp.setAttribute('stroke', hlColor(st)); lp.setAttribute('stroke-width', st.k ? LINE_W : st.w); lp.setAttribute('stroke-linecap', 'round'); lp.setAttribute('stroke-linejoin', 'round'); lp.setAttribute('opacity', st.k ? '.9' : '.42'); }
+    if (st.t === 'hl') { lp.setAttribute('fill', 'none'); lp.setAttribute('stroke', hlColor(st)); lp.setAttribute('stroke-width', kOf(st) ? LINE_W : st.w); lp.setAttribute('stroke-linecap', 'round'); lp.setAttribute('stroke-linejoin', 'round'); lp.setAttribute('opacity', kOf(st) ? '.9' : '.42'); }
     else { lp.setAttribute('fill', st.c); lp.removeAttribute('stroke'); lp.removeAttribute('opacity'); }
     lp.setAttribute('d', '');
     return lp;
@@ -349,7 +349,7 @@ window.PAGES_BUILD = 'daftari-v15';
     if (P.tool === 'erase') { P.drag = { erase: true, k, r, u, id: e.pointerId, removed: [] }; eraseAt(e); return; }
     const t = P.tool === 'hl' ? 'hl' : 'pen';
     if (t === 'hl' && !Prefs.colors().some(c => c.id === P.hc)) P.hc = Prefs.colors()[0].id;
-    const st = t === 'hl' ? Object.assign({ t, c: Prefs.hex(P.hc), cid: P.hc, w: SIZES.hl[P.hs], p: [] }, getHk() !== 'mark' ? { k: getHk() } : {}) : { t, c: PEN[P.pc], w: SIZES.pen[P.ps], p: [] };
+    const st = t === 'hl' ? Object.assign({ t, c: Prefs.hex(P.hc), cid: P.hc, w: SIZES.hl[P.hs], p: [] }, {}) : { t, c: PEN[P.pc], w: SIZES.pen[P.ps], p: [] };
     P.drag = { k, r, u, id: e.pointerId, st, pg, pts: [], sim: e.pointerType !== 'pen' };
     P.drag.lp = livePath(pg, st);
     addPts(e);
@@ -512,16 +512,14 @@ window.PAGES_BUILD = 'daftari-v15';
     const isHl = P.tool === 'hl', si = isHl ? P.hs : P.ps;
     if (isHl && !Prefs.colors().some(c => c.id === P.hc)) P.hc = Prefs.colors()[0].id;
     el.pgColors.innerHTML = isHl
-      ? Prefs.colors().map(c => `<button class="sw" data-c="${esc(c.id)}" style="background:${c.hex}" aria-label="${esc(c.name)}" title="${esc(c.name)}" aria-pressed="${c.id === P.hc}"></button>`).join('')
+      ? Prefs.colors().map(c => `<button class="sw" data-c="${esc(c.id)}" style="background:${c.hex}" aria-label="${esc(c.name)}" title="${esc(c.name)}" aria-pressed="${c.id === P.hc}">${window.swMark ? swMark(c.id) : ''}</button>`).join('')
       : PEN.map((c, i) => `<button class="sw" data-c="${i}" style="background:${c}" aria-label="لون القلم ${ar(i + 1)}" aria-pressed="${i === P.pc}"></button>`).join('');
     document.querySelectorAll('#pgTools [data-tool]').forEach(b => b.style.setProperty('--tipc', b.dataset.tool === 'hl' ? Prefs.hex(P.hc) : PEN[P.pc]));
-    const hsEl = document.getElementById('pgHsty');
-    if (hsEl && window.HSTYLES) { hsEl.hidden = !isHl; hsEl.innerHTML = HSTYLES.map(([k, l]) => `<button class="hsb2" data-hk="${k}" aria-label="${l}" title="${l}" aria-pressed="${getHk() === k}" style="--tipc:${Prefs.hex(P.hc)}">${HS_ICON[k]}</button>`).join(''); }
     const cm = document.getElementById('pgMean');
     if (cm) { cm.hidden = !isHl; cm.innerHTML = `<i style="background:${Prefs.hex(P.hc)}"></i>${esc(Prefs.name(P.hc) || 'بدون معنى')}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>`; }
     el.pgSizes.innerHTML = [0, 1, 2].map(i => `<button class="sz" data-z="${i}" aria-label="سماكة ${ar(i + 1)}" aria-pressed="${i === si}"><i style="width:${[5, 8, 12][i]}px;height:${[5, 8, 12][i]}px"></i></button>`).join('');
     const hide = P.tool === 'erase';
-    el.pgColors.style.display = hide ? 'none' : ''; el.pgSizes.style.display = (hide || (isHl && getHk() !== 'mark')) ? 'none' : '';
+    el.pgColors.style.display = hide ? 'none' : ''; el.pgSizes.style.display = (hide || (isHl && Prefs.style(P.hc) !== 'mark')) ? 'none' : '';
   }
 
   // ---------- drawer: page thumbnails ----------
@@ -566,8 +564,6 @@ window.PAGES_BUILD = 'daftari-v15';
     });
     el.pgUndo.onclick = undo; el.pgRedo.onclick = redo;
     $('#pgBack').onclick = () => { location.hash = 'library'; };
-    const ph = document.getElementById('pgHsty');
-    if (ph) ph.onclick = e => { const b = e.target.closest('[data-hk]'); if (!b) return; setHk(b.dataset.hk); renderTools(); toast((HSTYLES.find(x => x[0] === getHk()) || [])[1] || ''); };
     const pm = document.getElementById('pgMean');
     if (pm) pm.onclick = e => App.colorLegend(e.currentTarget, P.hc, id => { P.hc = id; saveTools(); renderTools(); });
     $('#pgZoomIn').onclick = () => setZoom(P.zoom * 1.25);

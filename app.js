@@ -7,15 +7,19 @@ const ar = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
 const now = () => Date.now();
 const uidGen = () => Math.random().toString(36).slice(2, 10) + now().toString(36).slice(-4);
 // keep equal to VERSION in sw.js: the "load update" button compares the two
-const APP_VERSION = 'daftari-v15';
+const APP_VERSION = 'daftari-v16';
 window.APP_BUILD = APP_VERSION;
 // highlight colours and their meanings come from Prefs (editable in the settings page)
 const hlIds = () => Prefs.colors().map(c => c.id);
 // highlight styles: a marker band, a wavy line under the words, or a straight line under them.
-// Stored on the highlight's u: false (marker), true (straight), 'wave' (wavy), so older highlights keep working.
+// Each colour has its style (Prefs.style). A highlight's own u (true = straight, 'wave') wins: pen underlines and older ones.
 const HSTYLES = [['mark', 'فسفوري'], ['wave', 'خط متعرج'], ['line', 'خط مستقيم']];
 const styleOf = u => u === 'wave' ? 'wave' : u ? 'line' : 'mark';
 const uOf = st => st === 'wave' ? 'wave' : st === 'line';
+const effU = h => h.u ? h.u : uOf(Prefs.style(h.c));
+// a little mark on a colour swatch showing how that colour draws
+const swMark = c => { const s = Prefs.style(c); return s === 'mark' ? '' : `<svg class="swm" viewBox="0 0 24 24" aria-hidden="true"><path d="${s === 'wave' ? 'M5 13c1.2-2.4 2.3-2.4 3.5 0s2.3 2.4 3.5 0 2.3-2.4 3.5 0 2.3 2.4 3.5 0' : 'M5 13h14'}"/></svg>`; };
+window.swMark = swMark;
 const HS_ICON = {
   mark: '<svg viewBox="0 0 24 24"><rect class="hsb" x="3" y="8" width="18" height="8" rx="2"/><path d="M6 12h12" opacity=".55"/></svg>',
   wave: '<svg viewBox="0 0 24 24"><path d="M6 8h12" opacity=".45"/><path class="hsl" d="M3 16c1.5-2.6 3-2.6 4.5 0s3 2.6 4.5 0 3-2.6 4.5 0 3 2.6 4.5 0"/></svg>',
@@ -28,7 +32,6 @@ const COVERS = [['#0D0D0D', '#FFFFFF'], ['#1E5BD6', '#FFFFFF'], ['#E2462C', '#FF
 
 // ---------- settings ----------
 const SET = Object.assign({ fs: 20, lh: 2, theme: 'auto', mside: 'left', autoNote: 'on', kmode: 'pages', kt: 'auto', kfont: 'thmanyah', kmargin: 'm' }, (() => { try { return JSON.parse(localStorage.getItem('maktaba.set') || '{}'); } catch (e) { return {}; } })());
-if (!SET.hstyle) { try { const o = JSON.parse(localStorage.getItem('maktaba.pages') || '{}').hk; if (['wave', 'line'].includes(o)) SET.hstyle = o; } catch (e) { /* ignore */ } }
 function saveSet() { try { localStorage.setItem('maktaba.set', JSON.stringify(SET)); } catch (e) { /* storage unavailable */ } applySet(); }
 function applySet() {
   document.documentElement.style.setProperty('--fs', SET.fs + 'px');
@@ -424,7 +427,7 @@ function blockInner(i, nums, live) {
       const cover = rng.filter(r => r.a <= a && r.z >= z);
       if (!cover.length) { html += seg; continue; }
       const top = cover[cover.length - 1].h;
-      html += `<mark class="hlm${top.u === 'wave' ? ' w' : top.u ? ' u' : ''}${top === live ? ' live' : ''}" style="--hb:${Prefs.fill(top.c)};--hc:${Prefs.hex(top.c)}" data-h="${esc(top.id)}">${seg}</mark>`;
+      html += `<mark class="hlm${(eu => eu === 'wave' ? ' w' : eu ? ' u' : '')(effU(top))}${top === live ? ' live' : ''}" style="--hb:${Prefs.fill(top.c)};--hc:${Prefs.hex(top.c)}" data-h="${esc(top.id)}">${seg}</mark>`;
       const ends = cover.filter(r => r.h !== live && r.h.b2 === i && r.z === z && nums[r.h.id]);
       ends.forEach(r => { html += `<sup class="nb${r.h.note || r.h.tp || (r.h.ln && r.h.ln.length) ? ' full' : ''}" data-h="${esc(r.h.id)}">${ar(nums[r.h.id])}</sup>`; });
     }
@@ -575,19 +578,16 @@ function renderColors() {
   const pen = S.tool === 'pen' && !paged();
   $('#colors').innerHTML = pen
     ? [1, 2, 3].map(k => `<button class="sw" data-c="${k}" style="background:${PEN_VARS[k]}" aria-label="لون القلم" title="لون القلم" aria-pressed="${S.penColor === k}"></button>`).join('')
-    : Prefs.colors().map(c => `<button class="sw" data-c="${esc(c.id)}" style="background:${c.hex}" aria-label="${esc(c.name)}" title="${esc(c.name)}" aria-pressed="${S.color === c.id}"></button>`).join('');
+    : Prefs.colors().map(c => `<button class="sw" data-c="${esc(c.id)}" style="background:${c.hex}" aria-label="${esc(c.name)}" title="${esc(c.name)}" aria-pressed="${S.color === c.id}">${swMark(c.id)}</button>`).join('');
   $('#colors').style.visibility = (S.tool === 'read' || S.tool === 'erase') ? 'hidden' : 'visible';
   // the chosen colour's meaning, always in view while highlighting; tap it for all of them
   const cm = $('#cMean'); cm.hidden = pen || S.tool === 'read' || S.tool === 'erase';
-  const hsEl = $('#hsty'); hsEl.hidden = S.tool !== 'hl';
-  hsEl.innerHTML = HSTYLES.map(([k, l]) => `<button class="hsb2" data-hsty="${k}" aria-label="${l}" title="${l}" aria-pressed="${(SET.hstyle || 'mark') === k}" style="--tipc:${Prefs.hex(S.color)}">${HS_ICON[k]}</button>`).join('');
   cm.innerHTML = `<i style="background:${Prefs.hex(S.color)}"></i>${esc(Prefs.name(S.color) || 'بدون معنى')}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>`;
   $$('#tools [data-tool]').forEach(b => b.style.setProperty('--tipc', b.dataset.tool === 'pen' && !paged() ? PEN_VARS[S.penColor] : Prefs.hex(S.color)));
 }
 function setTool(t) { S.tool = t; $$('#tools [data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === t)); renderColors(); tooling(); }
 function tooling() { $('#reader').classList.toggle('tooling', S.tool !== 'read' && (S.penSeen || matchMedia('(pointer:fine)').matches)); }
 $('#tools').addEventListener('click', e => { const b = e.target.closest('[data-tool]'); if (b) setTool(b.dataset.tool); const c = e.target.closest('.sw'); if (c) { if (S.tool === 'pen' && !paged()) S.penColor = +c.dataset.c; else S.color = c.dataset.c; renderColors(); } });
-$('#hsty').addEventListener('click', e => { const b = e.target.closest('[data-hsty]'); if (!b) return; SET.hstyle = b.dataset.hsty; saveSet(); renderColors(); toast(HSTYLES.find(x => x[0] === SET.hstyle)[1]); });
 $('#cMean').addEventListener('click', e => colorLegend(e.currentTarget, S.color, id => { S.color = id; renderColors(); }));
 
 // ---------- colour legend: every colour with its meaning, pick one ----------
@@ -595,7 +595,7 @@ function colorLegend(anchor, current, onPick) {
   const lg = $('#legend');
   if (!lg.hidden && lg._anchor === anchor) { lg.hidden = true; return; }
   lg._anchor = anchor;
-  lg.innerHTML = `<div class="lgh">ماذا يعني كل لون</div>${Prefs.colors().map(c => `<button class="lgr" data-lc="${esc(c.id)}" aria-pressed="${c.id === Prefs.cid(current)}"><i style="background:${c.hex}"></i><span>${esc(c.name)}</span></button>`).join('')}<a class="lge" href="#settings">عدّل الألوان ومعانيها</a>`;
+  lg.innerHTML = `<div class="lgh">ماذا يعني كل لون</div>${Prefs.colors().map(c => `<button class="lgr" data-lc="${esc(c.id)}" aria-pressed="${c.id === Prefs.cid(current)}"><i style="background:${c.hex}">${swMark(c.id)}</i><span>${esc(c.name)}</span></button>`).join('')}<a class="lge" href="#settings">عدّل الألوان ومعانيها</a>`;
   lg.hidden = false;
   const r = anchor.getBoundingClientRect(), w = lg.offsetWidth, hgt = lg.offsetHeight;
   let left = Math.min(window.innerWidth - w - 8, Math.max(8, r.left + r.width / 2 - w / 2));
@@ -717,7 +717,7 @@ text.addEventListener('pointermove', e => {
   rafT = requestAnimationFrame(() => {
     rafT = null; if (!S.drag || !d.moved) return;
     const [a, z] = order(d.start, d.last); const sn = snap(a.b, a.o, z.b, z.o);
-    const prev = d.live; d.live = { id: 'live', s: S.sec, ...sn, c: S.color, u: S.tool === 'pen' ? true : uOf(SET.hstyle) };
+    const prev = d.live; d.live = { id: 'live', s: S.sec, ...sn, c: S.color, u: S.tool === 'pen' ? true : undefined };
     const lo = Math.min(sn.b1, prev ? prev.b1 : sn.b1), hi = Math.max(sn.b2, prev ? prev.b2 : sn.b2);
     rerenderBlocks(lo, hi, d.live);
   });
@@ -765,7 +765,7 @@ document.addEventListener('selectionchange', () => {
     pop.onclick = ev => {
       const b = ev.target.closest('[data-sel]'); if (!b) return;
       if (b.dataset.sel === 'copy') { copyText(String(sel)); hidePop(); return; }
-      const sn = snap(a.b, a.o, z.b, z.o); const h = Object.assign({ id: uidGen(), s: S.sec, c: b.dataset.sel, u: uOf(SET.hstyle), ts: now() }, sn); h.text = textOf(h);
+      const sn = snap(a.b, a.o, z.b, z.o); const h = Object.assign({ id: uidGen(), s: S.sec, c: b.dataset.sel, ts: now() }, sn); h.text = textOf(h);
       sel.removeAllRanges(); hidePop(); hlOp([h], []);
       if (autoNote()) openHlNote(h, rect.left + rect.width / 2, rect.bottom, true);
     };
@@ -874,7 +874,7 @@ function openHlNote(h, x, y, fresh) {
   const nm = Prefs.name(h.c);
   const nums = noteNumbers(); const n = nums[h.id];
   const options = S.ann.hl.filter(z => z.id !== h.id && nums[z.id]).sort((a, b) => nums[a.id] - nums[b.id]).map(z => ({ id: z.id, n: nums[z.id], label: (z.text || textOf(z) || '').slice(0, 60) }));
-  noteBox({ x, y, fresh, image: textSnap(h.text || textOf(h), h.c, h.u, S.book && S.book.dir), value: h.note, topic: h.tp, title: (n ? 'حاشية ' + ar(n) + ' · ' : '') + (nm || 'ملاحظة'),
+  noteBox({ x, y, fresh, image: textSnap(h.text || textOf(h), h.c, effU(h), S.book && S.book.dir), value: h.note, topic: h.tp, title: (n ? 'حاشية ' + ar(n) + ' · ' : '') + (nm || 'ملاحظة'),
     links: { value: h.ln || [], options }, onGo: goToHl, onSave: setNote, onDelete: () => setNote('') });
 }
 // jump to a highlight in the open book and make it blink
@@ -900,12 +900,11 @@ function hidePop() { pop.hidden = true; pop.onclick = null; }
 function hidePopSoft() { if (!pop.hidden && !pop.querySelector('textarea')) hidePop(); }
 function showHlPop(h, x, y) {
   const html = `${Prefs.colors().map(c => `<button class="sw" data-k="${esc(c.id)}" style="background:${c.hex}" aria-label="${esc(c.name)}" title="${esc(c.name)}" aria-pressed="${Prefs.cid(h.c) === c.id}"></button>`).join('')}
-    <button class="t hi" data-a="note">${h.note ? 'الملاحظة' : 'ملاحظة'}</button><span class="hsp">${HSTYLES.map(([k, l]) => `<button class="hsb2" data-hs="${k}" aria-label="${l}" title="${l}" aria-pressed="${styleOf(h.u) === k}" style="--tipc:${Prefs.hex(h.c)}">${HS_ICON[k]}</button>`).join('')}</span><button class="t" data-a="copy">نسخ</button><button class="t" data-a="del">حذف</button>`;
+    <button class="t hi" data-a="note">${h.note ? 'الملاحظة' : 'ملاحظة'}</button><button class="t" data-a="copy">نسخ</button><button class="t" data-a="del">حذف</button>`;
   showPop(html, x, y);
   pop.onclick = e => {
     const k = e.target.closest('[data-k]'); const a = e.target.closest('[data-a]');
     if (k) { const old = Object.assign({}, h); const nw = Object.assign({}, h, { c: k.dataset.k }); hlOp([nw], [old]); hidePop(); return; }
-    const hs = e.target.closest('[data-hs]'); if (hs) { hlOp([Object.assign({}, h, { u: uOf(hs.dataset.hs) })], [h]); hidePop(); return; }
     if (!a) return;
     if (a.dataset.a === 'del') { hlOp([], [h]); hidePop(); }
     if (a.dataset.a === 'copy') { copyText(h.text || textOf(h)); hidePop(); }
@@ -1086,7 +1085,7 @@ async function renderNotes() {
   S.nList = list;
   const imgSrc = v => !v ? '' : (/^data:image\/jpeg;base64,/.test(v) ? v : (/^[a-z0-9]{32}$/.test(v) ? '/_blob/' + v : ''));
   $('#nCards').innerHTML = list.length ? list.map((x, i) => `<article class="ncard" data-card="${esc(x.b.id + '|' + x.h.id)}"><div class="ref">${x.n ? `<span class="nnum" title="رقم الحاشية في الكتاب">${ar(x.n)}</span>` : ''}<span class="dot" style="background:${Prefs.hex(x.cid)}" title="${esc(Prefs.name(x.cid))}"></span>${esc(x.b.title)}${x.pdf ? ' · صفحة ' + ar(x.pi + 1) : ''}${x.h.tp && Prefs.topic(x.h.tp) ? `<button class="tpchip" data-tp="${esc(x.h.tp)}">#${esc(Prefs.topic(x.h.tp).name)}</button>` : ''}</div>
-    ${x.pdf ? (imgSrc(x.img) ? `<img class="nimg" src="${imgSrc(x.img)}" alt="لقطة من الصفحة">` : '') : (u => `<img class="nimg" src="${u}"${snapWAttr(u)} alt="لقطة من المقطع المظلل">`)(textSnap(x.h.text || '', x.h.c, x.h.u, x.b.dir))}${x.h.note ? `<div class="note">${esc(x.h.note)}</div>` : ''}
+    ${x.pdf ? (imgSrc(x.img) ? `<img class="nimg" src="${imgSrc(x.img)}" alt="لقطة من الصفحة">` : '') : (u => `<img class="nimg" src="${u}"${snapWAttr(u)} alt="لقطة من المقطع المظلل">`)(textSnap(x.h.text || '', x.h.c, effU(x.h), x.b.dir))}${x.h.note ? `<div class="note">${esc(x.h.note)}</div>` : ''}
     ${(x.h.ln || []).filter(id => x.nmap[id]).length ? `<div class="nlinks"><span>مرتبطة بـ</span>${x.h.ln.filter(id => x.nmap[id]).map(id => `<button class="lk" data-lk="${esc(x.b.id + '|' + id)}">${ar(x.nmap[id])}</button>`).join('')}</div>` : ''}
     <div class="acts"><button class="btn" data-go="${i}">افتح في الكتاب</button><button class="btn ghost" data-cp="${i}">نسخ</button><span style="flex:1"></span><button class="btn ghost del" data-del="${i}">حذف</button></div></article>`).join('') : `<p class="empty">${items.length ? 'لا حواشي تطابق هذه التصفية.' : 'لا حواشي بعد. افتح كتاباً وظلّل ما يهمك، وسيظهر هنا.'}</p>`;
 }
@@ -1169,10 +1168,11 @@ async function renderSettings() {
     <div class="themes">${THEMES.map(([v, l, d]) => `<button class="thm thm-${v}" data-thm="${v}" aria-pressed="${SET.theme === v}"><span class="thmi">${THEME_ICON[v]}</span><b>${l}</b><small>${d}</small></button>`).join('')}</div>
   </section>
   <section class="sset"><h2>ألوان التظليل ومعانيها</h2>
-    <p class="shelp">كل لون له معنى تختاره، ويظهر في كل الكتب وملفات PDF وصفحة الحواشي. غيّر اللون أو اسمه، والتظليلات القديمة تتحدث معه.</p>
+    <p class="shelp">كل لون له معنى وشكل تختاره (فسفوري أو خط متعرج أو خط مستقيم)، ويظهر في كل الكتب وملفات PDF وصفحة الحواشي. غيّر اللون أو اسمه، والتظليلات القديمة تتحدث معه.</p>
     <div class="clist">${colors.map((c, i) => `<div class="crow" data-cid="${esc(c.id)}">
       <label class="cpick" style="background:${c.hex}"><span class="sr">لون ${esc(c.name)}</span><input type="color" value="${c.hex}" data-ch="${esc(c.id)}"></label>
       <input class="cname" type="text" value="${esc(c.name)}" data-cn="${esc(c.id)}" aria-label="معنى اللون" maxlength="60">
+      <span class="cst" role="group" aria-label="شكل التظليل">${HSTYLES.map(([k, l]) => `<button class="hsb2" data-cst="${esc(c.id)}" data-v="${k}" aria-label="${l}" title="${l}" aria-pressed="${Prefs.style(c.id) === k}" style="--tipc:${c.hex}">${HS_ICON[k]}</button>`).join('')}</span>
       <span class="ccount">${ar(cc[c.id] || 0)} اقتباس</span>
       <span class="cbtns"><button class="ib" data-up="${esc(c.id)}" aria-label="قدّمه" ${i === 0 ? 'disabled' : ''}><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button><button class="ib" data-down="${esc(c.id)}" aria-label="أخّره" ${i === colors.length - 1 ? 'disabled' : ''}><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button><button class="ib" data-cdel="${esc(c.id)}" aria-label="احذف اللون" ${colors.length <= 1 ? 'disabled' : ''}><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13"/></svg></button></span>
     </div>`).join('')}</div>
@@ -1189,8 +1189,6 @@ async function renderSettings() {
   </section>
   <section class="sset"><h2>القراءة والكتابة</h2>
     <div class="setrow"><span>مربع الملاحظة بعد التظليل</span><div class="seg" id="sAuto"><button data-a="on" aria-pressed="${autoNote()}">يفتح تلقائياً</button><button data-a="off" aria-pressed="${!autoNote()}">عند الطلب</button></div></div>
-    <div class="setrow"><span>نوع التظليل</span><div class="seg hseg" id="sHsty">${HSTYLES.map(([k, l]) => `<button data-hs="${k}" aria-pressed="${(SET.hstyle || 'mark') === k}" style="--tipc:${Prefs.hex(S.color)}">${HS_ICON[k]}${l}</button>`).join('')}</div></div>
-    <p class="shelp">يطبّق على التظليل الجديد في الكتب وملفات PDF. تقدر تغيّره بعد من زر النوع جنب الألوان في شريط الأدوات، أو تغيّر نوع تظليل قديم بالضغط عليه.</p>
     <p class="shelp">خط القراءة وحجمه ولون الصفحة تجدها داخل القارئ من زر «Aa».</p>
   </section>
   <section class="sset"><h2>التحديثات</h2>
@@ -1204,7 +1202,7 @@ async function renderSettings() {
 let colorT = {};
 $('#settingsBody').addEventListener('click', async e => {
   const th = e.target.closest('button[data-thm]'); if (th) { setTheme(th.dataset.thm); return; }
-  const hs = e.target.closest('#sHsty [data-hs]'); if (hs) { SET.hstyle = hs.dataset.hs; saveSet(); renderSettings(); renderColors(); return; }
+  const cs = e.target.closest('[data-cst]'); if (cs) { Prefs.updateColor(cs.dataset.cst, { st: cs.dataset.v }); renderSettings(); toast((HSTYLES.find(x => x[0] === cs.dataset.v) || [])[1] + ' لـ«' + Prefs.name(cs.dataset.cst) + '»'); return; }
   const up = e.target.closest('[data-up]'), dn = e.target.closest('[data-down]');
   if (up) { Prefs.moveColor(up.dataset.up, -1); renderSettings(); return; }
   if (dn) { Prefs.moveColor(dn.dataset.down, 1); renderSettings(); return; }
@@ -1268,8 +1266,6 @@ Prefs.onChange(() => {
 // ================= API for pages.js =================
 const metaTimers = {};
 window.App = {
-  getHs: () => SET.hstyle || 'mark',
-  setHs: v => { SET.hstyle = v; saveSet(); renderColors(); },
   numberMap,
   colorLegend,
   toast,
