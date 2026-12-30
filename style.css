@@ -564,3 +564,6 @@ body{background:var(--app)}
 .sz.er i{background:transparent!important;border:1.6px solid currentColor;border-radius:50%}
 #pgEr{position:fixed;z-index:60;pointer-events:none;border-radius:50%;border:1.5px solid #0009;background:#ffffff80;box-shadow:0 0 0 1px #fff8}
 #pgEr[hidden]{display:none}
+.nbr{flex-wrap:nowrap;gap:4px}
+.nbr .btn{padding-inline:12px;white-space:nowrap}
+.nbr .btn.ghost{padding-inline:8px}

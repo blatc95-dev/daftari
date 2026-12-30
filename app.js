@@ -7,7 +7,7 @@ const ar = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
 const now = () => Date.now();
 const uidGen = () => Math.random().toString(36).slice(2, 10) + now().toString(36).slice(-4);
 // keep equal to VERSION in sw.js: the "load update" button compares the two
-const APP_VERSION = 'daftari-v18';
+const APP_VERSION = 'daftari-v19';
 window.APP_BUILD = APP_VERSION;
 // highlight colours and their meanings come from Prefs (editable in the settings page)
 const hlIds = () => Prefs.colors().map(c => c.id);
@@ -783,7 +783,7 @@ function noteBox(o) {
     <textarea id="nbT" rows="3" placeholder="اكتب ملاحظتك هنا، أو اكتب عليها بالقلم مباشرة">${esc(o.value || '')}</textarea>
     <div class="nbtp"><label for="nbTp">الموضوع</label><select id="nbTp"><option value="">بدون موضوع</option>${Prefs.topics().map(t => `<option value="${esc(t.id)}"${t.id === o.topic ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}<option value="__new">+ موضوع جديد…</option></select><input id="nbTpNew" type="text" placeholder="اكتب اسم الموضوع" hidden></div>
     ${o.links ? `<div class="nbln"><span class="nbll">مرتبطة بـ</span><span class="nblc" id="nbLc"></span><button class="nbadd" id="nbLadd" type="button">+ ربط بحاشية</button></div><div class="nbpick" id="nbPick" hidden></div>` : ''}
-    <div class="nbr">${o.value && o.onDelete ? '<button class="btn ghost" data-nb="del">احذف الملاحظة</button>' : ''}<span style="flex:1"></span><button class="btn ghost" data-nb="skip">${o.fresh ? 'تخطَّ' : 'إلغاء'}</button><button class="btn" data-nb="ok">حفظ</button></div>`;
+    <div class="nbr">${o.value && o.onDelete ? '<button class="btn ghost" data-nb="del">احذف الملاحظة</button>' : ''}<span style="flex:1"></span>${o.onMore ? '<button class="btn ghost" data-nb="more">أكمل التحديد</button>' : ''}<button class="btn ghost" data-nb="skip">${o.fresh ? 'تخطَّ' : 'إلغاء'}</button><button class="btn" data-nb="ok">حفظ</button></div>`;
   b.hidden = false;
   const w = b.offsetWidth, h = b.offsetHeight, vh = (window.visualViewport ? visualViewport.height : window.innerHeight);
   const left = Math.max(8, Math.min(window.innerWidth - w - 8, o.x - w / 2));
@@ -829,6 +829,7 @@ function noteBox(o) {
     const a = e.target.closest('[data-nb]'); if (!a) return;
     if (a.dataset.nb === 'ok') close(true);
     else if (a.dataset.nb === 'skip') close(false);
+    else if (a.dataset.nb === 'more') { close(true); o.onMore(); }
     else if (a.dataset.nb === 'del') { close(false); o.onDelete(); }
   };
   t.onkeydown = e => { if (e.key === 'Escape') close(false); if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) close(true); };

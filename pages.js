@@ -1,5 +1,5 @@
 /* pages.js — page view for PDFs and notebooks: write anywhere on the page with the pencil */
-window.PAGES_BUILD = 'daftari-v18';
+window.PAGES_BUILD = 'daftari-v19';
 (function () {
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -214,10 +214,16 @@ window.PAGES_BUILD = 'daftari-v18';
   const kOf = st => st.k || (st.t === 'hl' ? (s => s === 'mark' ? '' : s)(Prefs.style(hlCid(st))) : '');
   const hlWidth = st => kOf(st) === 'wave' ? WAVE_W : kOf(st) === 'line' ? LINE_W : st.w;
   const hlAlpha = st => kOf(st) ? 0.95 : 0.42;
+  // a highlight with its parts (lines added with «أكمل التحديد», or left after erasing)
+  function groupBox(k, st) {
+    const bb = bboxOf(st).slice();
+    for (const x of (P.docs[k] ? P.docs[k].st : [])) if (x.part === st.id) { const b = bboxOf(x); bb[0] = Math.min(bb[0], b[0]); bb[1] = Math.min(bb[1], b[1]); bb[2] = Math.max(bb[2], b[2]); bb[3] = Math.max(bb[3], b[3]); }
+    return bb;
+  }
   function snapCanvas(k, st) {
     const pg = el.pgList.querySelector(`.pg[data-k="${CSS.escape(k)}"]`); if (!pg) return null;
     const H = W * (pg.clientHeight / pg.clientWidth);
-    const bb = bboxOf(st);
+    const bb = groupBox(k, st);
     const x1 = Math.max(0, bb[0] - 260), x2 = Math.min(W, bb[2] + 260), y1 = Math.max(0, bb[1] - (kOf(st) ? 520 : 150)), y2 = Math.min(H, bb[3] + (kOf(st) ? 90 : 150)); // a line sits under its text: take the text above it
     const outW = Math.min(1100, Math.round((x2 - x1) / W * Math.max(pg.clientWidth, 380) * 1.6)); const s = outW / (x2 - x1); const outH = Math.round((y2 - y1) * s);
     if (outW < 10 || outH < 10) return null;
@@ -274,7 +280,8 @@ window.PAGES_BUILD = 'daftari-v18';
     const options = (P.ann && P.ann.pn ? P.ann.pn : []).filter(q => q.id !== id && nums[q.id]).sort((a, b) => nums[a.id] - nums[b.id]).map(q => ({ id: q.id, n: nums[q.id], label: 'صفحة ' + ar(P.meta.pages.indexOf(q.k) + 1) + (q.note ? ' · ' + q.note.slice(0, 50) : '') }));
     App.noteBox({ x, y, fresh, image, value: st.note, topic: st.tp, title: (n ? 'حاشية ' + ar(n) + ' · ' : '') + 'صفحة ' + ar(idx + 1) + (nm ? ' · ' + nm : ''),
       links: { value: st.ln || [], options }, onGo: lid => { const q = (P.ann.pn || []).find(z => z.id === lid); if (q) { goToKey(q.k); setTimeout(() => flashMarker(lid), 600); } },
-      onSave: (v, ex) => setStrokeNote(k, id, v, snap, ex), onDelete: () => setStrokeNote(k, id, '') });
+      onSave: (v, ex) => setStrokeNote(k, id, v, snap, ex), onDelete: () => setStrokeNote(k, id, ''),
+      onMore: fresh && st.t === 'hl' ? () => { P.grp = { k, id, cid: hlCid(st), cont: true }; if (P.tool !== 'hl') { P.tool = 'hl'; renderTools(); } toast('ظلّل باقي الأسطر، ويرجع مربع الحاشية بعد ما توقف'); } : null });
   }
   async function setStrokeNote(k, id, v, snap, ex) {
     const old = P.docs[k].st.find(z => z.id === id) || {};
@@ -346,6 +353,7 @@ window.PAGES_BUILD = 'daftari-v18';
     const pg = e.target.closest('.pg'); if (!pg || !canDraw(e) || e.button > 0) return;
     if (P.pinch) return;
     e.preventDefault();
+    clearTimeout(P.noteT); // still drawing: hold the note box
     try { pg.setPointerCapture(e.pointerId); } catch (er) { /* ignore */ }
     const k = pg.dataset.k; if (!P.docs[k]) P.docs[k] = { st: [] };
     const r = pg.getBoundingClientRect(); const u = W / r.width;
@@ -374,15 +382,31 @@ window.PAGES_BUILD = 'daftari-v18';
   function onMove(e) { const d = P.drag; if (!d || d.id !== e.pointerId) return; e.preventDefault(); if (d.erase) { erCursor(e); eraseAt(e); } else addPts(e); }
   function onUp(e) {
     const d = P.drag; if (!d || d.id !== e.pointerId) return; P.drag = null;
-    if (d.erase) { erCursor(null); endErase(d); return; }
+    if (d.erase) { erCursor(null); endErase(d); armNote(); return; }
     const live = d.pg.querySelector('#pgLive'); if (live) live.remove();
-    if (d.st.p.length < 3) return;
+    if (d.st.p.length < 3) { armNote(); return; }
     const st = Object.assign({ id: uid(), ts: now() }, d.st); const k = d.k;
     if (st.t === 'hl') straighten(st);
     const apply = add => { if (add) P.docs[k].st = P.docs[k].st.concat([st]); else P.docs[k].st = P.docs[k].st.filter(x => x.id !== st.id); drawPage(k); savePageInk(k); };
     apply(true); pushOp({ u: () => apply(false), r: () => apply(true) });
-    if (st.t === 'hl' && App.autoNote() && st.p.length >= 9) openStrokeNote(k, st.id, e.clientX, e.clientY, true);
-    if (st.t === 'hl') queueSnap(k, st.id);
+    if (st.t === 'hl') {
+      const g = P.grp, root = g && g.k === k && P.docs[k].st.find(z => z.id === g.id);
+      if (root && (g.cont || g.cid === hlCid(st))) {
+        // another line of the same highlight
+        P.docs[k].st = P.docs[k].st.map(x => x.id === st.id ? Object.assign({}, x, { part: root.id, ts: root.ts, c: root.c, cid: root.cid }) : x.id === root.id ? (o => { delete o.img; return o; })(Object.assign({}, x)) : x);
+        drawPage(k); savePageInk(k); queueSnap(k, root.id);
+      } else { P.grp = { k, id: st.id, cid: hlCid(st) }; queueSnap(k, st.id); }
+      P.grp.x = e.clientX; P.grp.y = e.clientY;
+    }
+    armNote();
+  }
+  // the note box opens two seconds after the last stroke, for the highlight being drawn
+  function armNote() {
+    clearTimeout(P.noteT); if (!P.grp) return;
+    P.noteT = setTimeout(() => {
+      const g = P.grp; P.grp = null; if (!g || document.body.dataset.view !== 'pages' || P.drag) return;
+      if (App.autoNote()) openStrokeNote(g.k, g.id, g.x, g.y, true);
+    }, 2000);
   }
   // a highlighter line drawn by hand comes out straight, and level when it is nearly level
   function straighten(st) {
