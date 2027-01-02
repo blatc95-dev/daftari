@@ -7,7 +7,7 @@ const ar = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
 const now = () => Date.now();
 const uidGen = () => Math.random().toString(36).slice(2, 10) + now().toString(36).slice(-4);
 // keep equal to VERSION in sw.js: the "load update" button compares the two
-const APP_VERSION = 'daftari-v19';
+const APP_VERSION = 'daftari-v20';
 window.APP_BUILD = APP_VERSION;
 // highlight colours and their meanings come from Prefs (editable in the settings page)
 const hlIds = () => Prefs.colors().map(c => c.id);
@@ -408,7 +408,45 @@ function saveMetaSoon(nowFlag) {
 
 function blockTag(k) { return k === 'h' ? 'h2' : k === 'q' ? 'blockquote' : 'p'; }
 // every highlight in a book is numbered 1, 2, 3… in the order it was made
-function numberMap(list) { const map = {}; (list || []).slice().sort((a, b) => (a.ts || 0) - (b.ts || 0) || String(a.id).localeCompare(String(b.id))).forEach((h, i) => { map[h.id] = i + 1; }); return map; }
+// Highlights linked together are one note: they share a number, a comment and a topic.
+// Members share g (older data: joined through ln).
+const byTs = (a, b) => (a.ts || 0) - (b.ts || 0) || String(a.id).localeCompare(String(b.id));
+function groupIndex(list) {
+  const up = new Map(); const find = x => { while (up.get(x) !== x) { up.set(x, up.get(up.get(x))); x = up.get(x); } return x; };
+  const join = (x, y) => { const rx = find(x), ry = find(y); if (rx !== ry) up.set(rx, ry); };
+  const items = list || []; const ids = new Set(items.map(h => h.id));
+  items.forEach(h => up.set(h.id, h.id));
+  items.forEach(h => { if (h.g) { const key = 'g:' + h.g; if (!up.has(key)) up.set(key, key); join(h.id, key); } (h.ln || []).forEach(l => { if (ids.has(l)) join(h.id, l); }); });
+  const mem = new Map(); items.slice().sort(byTs).forEach(h => { const r = find(h.id); if (!mem.has(r)) mem.set(r, []); mem.get(r).push(h.id); });
+  return { root: id => find(id), members: id => (up.has(id) ? mem.get(find(id)) : null) || [id] };
+}
+function numberMap(list) { const G = groupIndex(list); const map = {}, byRoot = {}; let n = 0; (list || []).slice().sort(byTs).forEach(h => { const r = G.root(h.id); if (!byRoot[r]) byRoot[r] = ++n; map[h.id] = byRoot[r]; }); return map; }
+// what changes when a note is saved: its group (links = the other members wanted, or undefined when unchanged) and the shared comment and topic
+function planGroup(list, id, note, tp, links) {
+  const byId = new Map((list || []).map(x => [x.id, Object.assign({}, x)]));
+  const out = {}; const set = (x, patch) => { Object.assign(x, patch); out[x.id] = Object.assign(out[x.id] || {}, patch); };
+  const me = byId.get(id); if (!me) return out;
+  if (links) {
+    const old = groupIndex([...byId.values()]).members(id).filter(z => z !== id);
+    const want = links.filter(z => z !== id && byId.has(z));
+    if (old.length !== want.length || !want.every(z => old.includes(z))) {
+      for (const x of byId.values()) if (x.ln && x.ln.includes(id)) set(x, { ln: x.ln.filter(z => z !== id) });
+      set(me, { g: undefined, ln: undefined });
+      const rest = old.filter(z => byId.has(z));
+      if (rest.length > 1) { const g0 = byId.get(rest[0]).g || rest[0]; rest.forEach(z => { const x = byId.get(z); if (x.g !== g0) set(x, { g: g0 }); }); }
+      if (want.length) {
+        const G = groupIndex([...byId.values()]); const all = new Set();
+        want.forEach(z => G.members(z).forEach(m => all.add(m)));
+        const first = [...all].map(z => byId.get(z)).sort(byTs)[0]; const g = first.g || first.id;
+        all.forEach(z => { const x = byId.get(z); if (x.g !== g) set(x, { g }); });
+        set(me, { g });
+      }
+    }
+  }
+  groupIndex([...byId.values()]).members(id).forEach(z => { const x = byId.get(z); if ((x.note || undefined) !== note || (x.tp || undefined) !== tp) set(x, { note, tp }); });
+  set(me, { note, tp });
+  return out;
+}
 function noteNumbers() { return numberMap(S.ann.hl); }
 function blockInner(i, nums, live) {
   const s = S.book.sections[S.sec].b[i][1];
@@ -429,7 +467,7 @@ function blockInner(i, nums, live) {
       const top = cover[cover.length - 1].h;
       html += `<mark class="hlm${(eu => eu === 'wave' ? ' w' : eu ? ' u' : '')(effU(top))}${top === live ? ' live' : ''}" style="--hb:${Prefs.fill(top.c)};--hc:${Prefs.hex(top.c)}" data-h="${esc(top.id)}">${seg}</mark>`;
       const ends = cover.filter(r => r.h !== live && r.h.b2 === i && r.z === z && nums[r.h.id]);
-      ends.forEach(r => { html += `<sup class="nb${r.h.note || r.h.tp || (r.h.ln && r.h.ln.length) ? ' full' : ''}" data-h="${esc(r.h.id)}">${ar(nums[r.h.id])}</sup>`; });
+      ends.forEach(r => { html += `<sup class="nb${r.h.note || r.h.tp || r.h.g || (r.h.ln && r.h.ln.length) ? ' full' : ''}" data-h="${esc(r.h.id)}">${ar(nums[r.h.id])}</sup>`; });
     }
   }
   const ink = S.ink[S.sec];
@@ -782,7 +820,7 @@ function noteBox(o) {
     ${o.image ? `<img class="nbimg" src="${o.image}"${snapWAttr(o.image)} alt="لقطة من المقطع المظلل">` : ''}
     <textarea id="nbT" rows="3" placeholder="اكتب ملاحظتك هنا، أو اكتب عليها بالقلم مباشرة">${esc(o.value || '')}</textarea>
     <div class="nbtp"><label for="nbTp">الموضوع</label><select id="nbTp"><option value="">بدون موضوع</option>${Prefs.topics().map(t => `<option value="${esc(t.id)}"${t.id === o.topic ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}<option value="__new">+ موضوع جديد…</option></select><input id="nbTpNew" type="text" placeholder="اكتب اسم الموضوع" hidden></div>
-    ${o.links ? `<div class="nbln"><span class="nbll">مرتبطة بـ</span><span class="nblc" id="nbLc"></span><button class="nbadd" id="nbLadd" type="button">+ ربط بحاشية</button></div><div class="nbpick" id="nbPick" hidden></div>` : ''}
+    ${o.links ? `<div class="nbln"><span class="nbll">معها في الحاشية</span><span class="nblc" id="nbLc"></span><button class="nbadd" id="nbLadd" type="button">+ ضمّها لحاشية</button></div><div class="nbpick" id="nbPick" hidden></div>` : ''}
     <div class="nbr">${o.value && o.onDelete ? '<button class="btn ghost" data-nb="del">احذف الملاحظة</button>' : ''}<span style="flex:1"></span>${o.onMore ? '<button class="btn ghost" data-nb="more">أكمل التحديد</button>' : ''}<button class="btn ghost" data-nb="skip">${o.fresh ? 'تخطَّ' : 'إلغاء'}</button><button class="btn" data-nb="ok">حفظ</button></div>`;
   b.hidden = false;
   const w = b.offsetWidth, h = b.offsetHeight, vh = (window.visualViewport ? visualViewport.height : window.innerHeight);
@@ -797,7 +835,7 @@ function noteBox(o) {
   const drawLinks = () => {
     const lc = $('#nbLc'); if (!lc) return;
     links = links.filter(id => optById[id]);
-    lc.innerHTML = links.length ? links.map(id => `<span class="lchip"><button type="button" data-lgo="${esc(id)}" title="اذهب إليها">${ar(optById[id].n)}</button><button type="button" data-lrm="${esc(id)}" aria-label="أزل الربط"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></span>`).join('') : '<span class="nbln0">لا شيء</span>';
+    lc.innerHTML = links.length ? links.map(id => `<span class="lchip"><button type="button" data-lgo="${esc(id)}" title="اذهب إليها">${esc(optById[id].short || ar(optById[id].n))}</button><button type="button" data-lrm="${esc(id)}" aria-label="أزل الربط"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></span>`).join('') : '<span class="nbln0">لا شيء</span>';
   };
   drawLinks();
   const tpSel = $('#nbTp'), tpNew = $('#nbTpNew');
@@ -819,11 +857,19 @@ function noteBox(o) {
     const lad = e.target.closest('#nbLadd');
     if (lad) {
       const pk = $('#nbPick'); if (!pk.hidden) { pk.hidden = true; return; }
-      const opts = o.links.options.filter(q => !links.includes(q.id));
+      const have = new Set(links.map(id => optById[id] && optById[id].n)); const seen = new Set();
+      const opts = o.links.options.filter(q => { if (have.has(q.n) || seen.has(q.n)) return false; seen.add(q.n); return true; });
       pk.innerHTML = opts.length ? opts.map(q => `<button type="button" class="pkr" data-lpick="${esc(q.id)}"><b>${ar(q.n)}</b><span>${esc(q.label || '')}</span></button>`).join('') : '<p class="pk0">ما فيه حواشي ثانية في هذا الكتاب بعد.</p>';
       pk.hidden = false; return;
     }
-    const lp = e.target.closest('[data-lpick]'); if (lp) { links.push(lp.dataset.lpick); $('#nbPick').hidden = true; drawLinks(); return; }
+    const lp = e.target.closest('[data-lpick]');
+    if (lp) {
+      // joining a note takes all its highlights, and its comment and topic when this one has none
+      const q = optById[lp.dataset.lpick]; o.links.options.filter(z => z.n === q.n && !links.includes(z.id)).forEach(z => links.push(z.id));
+      if (!t.value.trim() && q.note) t.value = q.note;
+      if (!tpSel.value && q.tp && [...tpSel.options].some(op => op.value === q.tp)) tpSel.value = q.tp;
+      $('#nbPick').hidden = true; drawLinks(); return;
+    }
     const lr = e.target.closest('[data-lrm]'); if (lr) { links = links.filter(id => id !== lr.dataset.lrm); drawLinks(); return; }
     const lg = e.target.closest('[data-lgo]'); if (lg) { close(true); if (o.onGo) o.onGo(lg.dataset.lgo); return; }
     const a = e.target.closest('[data-nb]'); if (!a) return;
@@ -868,15 +914,19 @@ const snapWAttr = u => snapW.has(u) ? ` width="${snapW.get(u)}"` : '';
 function openHlNote(h, x, y, fresh) {
   const setNote = (v, ex) => {
     const cur = S.ann.hl.find(z => z.id === h.id); if (!cur) return;
-    const patch = { note: v || undefined, ts: cur.ts || now() }; if (ex) { patch.tp = ex.topic || undefined; if (ex.links) patch.ln = ex.links.length ? ex.links : undefined; }
-    hlOp([Object.assign({}, cur, patch)], [cur]);
-    if (v || (ex && ex.topic)) toast(ex && ex.topic && Prefs.topic(ex.topic) ? 'حُفظت في الحواشي، ضمن «' + Prefs.topic(ex.topic).name + '»' : 'حُفظت الملاحظة في الحواشي');
+    const tp = ex ? (ex.topic || undefined) : cur.tp;
+    const plan = planGroup(S.ann.hl, h.id, v || undefined, tp, ex && ex.links ? ex.links : undefined);
+    const removed = S.ann.hl.filter(z => plan[z.id]);
+    const added = removed.map(z => Object.assign({}, z, plan[z.id], z.id === h.id ? { ts: z.ts || now() } : {}));
+    if (added.length) hlOp(added, removed);
+    if (v || tp) toast(tp && Prefs.topic(tp) ? 'حُفظت في الحواشي، ضمن «' + Prefs.topic(tp).name + '»' : 'حُفظت الملاحظة في الحواشي');
   };
   const nm = Prefs.name(h.c);
   const nums = noteNumbers(); const n = nums[h.id];
-  const options = S.ann.hl.filter(z => z.id !== h.id && nums[z.id]).sort((a, b) => nums[a.id] - nums[b.id]).map(z => ({ id: z.id, n: nums[z.id], label: (z.text || textOf(z) || '').slice(0, 60) }));
+  const G = groupIndex(S.ann.hl);
+  const options = S.ann.hl.filter(z => z.id !== h.id && nums[z.id]).sort((a, b) => nums[a.id] - nums[b.id] || byTs(a, b)).map(z => ({ id: z.id, n: nums[z.id], label: (z.text || textOf(z) || '').slice(0, 60), short: '«' + (z.text || textOf(z) || '').slice(0, 18).trim() + '…»', note: z.note, tp: z.tp }));
   noteBox({ x, y, fresh, image: textSnap(h.text || textOf(h), h.c, effU(h), S.book && S.book.dir), value: h.note, topic: h.tp, title: (n ? 'حاشية ' + ar(n) + ' · ' : '') + (nm || 'ملاحظة'),
-    links: { value: h.ln || [], options }, onGo: goToHl, onSave: setNote, onDelete: () => setNote('') });
+    links: { value: G.members(h.id).filter(z => z !== h.id), options }, onGo: goToHl, onSave: setNote, onDelete: () => setNote('') });
 }
 // jump to a highlight in the open book and make it blink
 async function goToHl(id) {
@@ -1059,25 +1109,34 @@ async function renderNotes() {
   const items = [];
   for (const a of anns) {
     const b = byId[a.book]; if (!b) continue;
-    const nmap = numberMap(b.pages ? (a.pn || []) : (a.hl || []));
-    for (const h of (a.hl || [])) items.push({ h, b, cid: Prefs.cid(h.c), n: nmap[h.id], nmap });
-    for (const n of (a.pn || [])) { const pi = b.pages ? b.pages.indexOf(n.k) : -1; if (pi < 0) continue; const cid = n.cid || Prefs.cid(n.col) || (n.ci != null && n.ci >= 0 ? 'c' + (n.ci + 1) : ''); items.push({ b, pdf: true, k: n.k, pi, img: n.img, cid, n: nmap[n.id], nmap, h: { id: n.id, c: cid, text: n.q || '', note: n.note, tp: n.tp, ln: n.ln, ts: n.ts, y: n.y } }); }
+    const src = b.pages ? (a.pn || []) : (a.hl || []);
+    const nmap = numberMap(src); const G = groupIndex(src);
+    for (const h of (a.hl || [])) items.push({ h, b, cid: Prefs.cid(h.c), n: nmap[h.id], nmap, gr: G.root(h.id) });
+    for (const n of (a.pn || [])) { const pi = b.pages ? b.pages.indexOf(n.k) : -1; if (pi < 0) continue; const cid = n.cid || Prefs.cid(n.col) || (n.ci != null && n.ci >= 0 ? 'c' + (n.ci + 1) : ''); items.push({ b, pdf: true, k: n.k, pi, img: n.img, cid, n: nmap[n.id], nmap, h: { id: n.id, c: cid, text: n.q || '', note: n.note, tp: n.tp, g: n.g, ln: n.ln, ts: n.ts, y: n.y }, gr: G.root(n.id) }); }
+  }
+  const place = x => x.pdf ? [x.pi, x.h.y ?? 1e9, x.h.ts || 0] : [x.h.s || 0, x.h.b1 || 0, x.h.o1 || 0, x.h.ts || 0];
+  const placeCmp = (a, b) => { const pa = place(a), pb = place(b); for (let i = 0; i < Math.min(pa.length, pb.length); i++) if (pa[i] !== pb[i]) return pa[i] - pb[i]; return 0; };
+  const gmap = new Map(); items.forEach(x => { const key = x.b.id + '|' + x.gr; if (!gmap.has(key)) gmap.set(key, []); gmap.get(key).push(x); });
+  items.length = 0;
+  for (const mem of gmap.values()) {
+    mem.sort(placeCmp); const byTime = mem.slice().sort((p, q) => (p.h.ts || 0) - (q.h.ts || 0));
+    const withNote = byTime.find(m => m.h.note) || byTime[0], withTp = byTime.find(m => m.h.tp);
+    items.push(Object.assign({}, mem[0], { mem, cids: new Set(mem.map(m => m.cid)), h: Object.assign({}, mem[0].h, { note: withNote.h.note, tp: withTp ? withTp.h.tp : undefined, ts: Math.max(...mem.map(m => m.h.ts || 0)) }) }));
   }
   const counts = {}; items.forEach(x => { counts[x.b.id] = (counts[x.b.id] || 0) + 1; });
   sideStats.notes = items.length; $('#cntNotes').textContent = items.length ? ar(items.length) : '';
-  const cc = {}; items.forEach(x => { cc[x.cid] = (cc[x.cid] || 0) + 1; });
+  const cc = {}; items.forEach(x => x.cids.forEach(c => { cc[c] = (cc[c] || 0) + 1; }));
   const tc = {}; items.forEach(x => { if (x.h.tp) tc[x.h.tp] = (tc[x.h.tp] || 0) + 1; });
   if (S.nTopic && !Prefs.topic(S.nTopic)) S.nTopic = '';
   $('#nBooks').innerHTML = `<button class="frow" data-nb="all" aria-pressed="${S.nBook === 'all'}">كل الكتب<span class="n">${ar(items.length)}</span></button>` + books.filter(b => counts[b.id]).map(b => `<button class="frow" data-nb="${esc(b.id)}" aria-pressed="${S.nBook === b.id}">${esc(b.title)}<span class="n">${ar(counts[b.id])}</span></button>`).join('');
   $('#nColors').innerHTML = Prefs.colors().map(c => `<button class="frow" data-nc="${esc(c.id)}" aria-pressed="${S.nColor === c.id}"><span class="dot" style="background:${c.hex}"></span>${esc(c.name)}<span class="n">${ar(cc[c.id] || 0)}</span></button>`).join('');
   const tps = Prefs.topics();
   $('#nTopics').innerHTML = tps.length ? tps.map(t => `<button class="frow" data-nt="${esc(t.id)}" aria-pressed="${S.nTopic === t.id}"><span class="tpi" aria-hidden="true">#</span>${esc(t.name)}<span class="n">${ar(tc[t.id] || 0)}</span></button>`).join('') : '<p class="nhint">اربط اقتباساتك بموضوع من مربع الملاحظة بعد التظليل، وتظهر المواضيع هنا.</p>';
-  let list = items.filter(x => (S.nBook === 'all' || x.b.id === S.nBook) && (!S.nColor || x.cid === S.nColor) && (!S.nTopic || x.h.tp === S.nTopic) && (!S.nOnly || x.h.note));
+  let list = items.filter(x => (S.nBook === 'all' || x.b.id === S.nBook) && (!S.nColor || x.cids.has(S.nColor)) && (!S.nTopic || x.h.tp === S.nTopic) && (!S.nOnly || x.h.note));
   $('#nOnly').setAttribute('aria-pressed', !!S.nOnly);
-  const q = S.nq.trim(); if (q) list = list.filter(x => ((x.h.note || '') + ' ' + (x.pdf ? '' : (x.h.text || ''))).includes(q));
+  const q = S.nq.trim(); if (q) list = list.filter(x => ((x.h.note || '') + ' ' + x.mem.map(m => m.pdf ? '' : (m.h.text || '')).join(' ')).includes(q));
   const bookOrder = Object.fromEntries(books.map((b, i) => [b.id, i]));
-  const place = x => x.pdf ? [x.pi, x.h.y ?? 1e9, x.h.ts || 0] : [x.h.s || 0, x.h.b1 || 0, x.h.o1 || 0, x.h.ts || 0];
-  if (SET.nsort === 'pages') list.sort((a, b) => { const d = bookOrder[a.b.id] - bookOrder[b.b.id]; if (d) return d; const pa = place(a), pb = place(b); for (let i = 0; i < pa.length; i++) if (pa[i] !== pb[i]) return pa[i] - pb[i]; return 0; });
+  if (SET.nsort === 'pages') list.sort((a, b) => bookOrder[a.b.id] - bookOrder[b.b.id] || placeCmp(a, b));
   else list.sort((a, b) => (b.h.ts || 0) - (a.h.ts || 0));
   $('#nSort').querySelectorAll('[data-ns]').forEach(b => b.setAttribute('aria-pressed', (SET.nsort === 'pages' ? 'pages' : 'new') === b.dataset.ns));
   $('#nTitle').innerHTML = S.nTopic && Prefs.topic(S.nTopic) ? `<span class="tpi" aria-hidden="true">#</span>${esc(Prefs.topic(S.nTopic).name)}<button class="tpclear" id="tpClear" aria-label="كل الحواشي"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` : 'الحواشي';
@@ -1085,9 +1144,8 @@ async function renderNotes() {
   sideActive();
   S.nList = list;
   const imgSrc = v => !v ? '' : (/^data:image\/jpeg;base64,/.test(v) ? v : (/^[a-z0-9]{32}$/.test(v) ? '/_blob/' + v : ''));
-  $('#nCards').innerHTML = list.length ? list.map((x, i) => `<article class="ncard" data-card="${esc(x.b.id + '|' + x.h.id)}"><div class="ref">${x.n ? `<span class="nnum" title="رقم الحاشية في الكتاب">${ar(x.n)}</span>` : ''}<span class="dot" style="background:${Prefs.hex(x.cid)}" title="${esc(Prefs.name(x.cid))}"></span>${esc(x.b.title)}${x.pdf ? ' · صفحة ' + ar(x.pi + 1) : ''}${x.h.tp && Prefs.topic(x.h.tp) ? `<button class="tpchip" data-tp="${esc(x.h.tp)}">#${esc(Prefs.topic(x.h.tp).name)}</button>` : ''}</div>
-    ${x.pdf ? (imgSrc(x.img) ? `<img class="nimg" src="${imgSrc(x.img)}" alt="لقطة من الصفحة">` : '') : (u => `<img class="nimg" src="${u}"${snapWAttr(u)} alt="لقطة من المقطع المظلل">`)(textSnap(x.h.text || '', x.h.c, effU(x.h), x.b.dir))}${x.h.note ? `<div class="note">${esc(x.h.note)}</div>` : ''}
-    ${(x.h.ln || []).filter(id => x.nmap[id]).length ? `<div class="nlinks"><span>مرتبطة بـ</span>${x.h.ln.filter(id => x.nmap[id]).map(id => `<button class="lk" data-lk="${esc(x.b.id + '|' + id)}">${ar(x.nmap[id])}</button>`).join('')}</div>` : ''}
+  $('#nCards').innerHTML = list.length ? list.map((x, i) => `<article class="ncard" data-card="${esc(x.b.id + '|' + x.h.id)}"><div class="ref">${x.n ? `<span class="nnum" title="رقم الحاشية في الكتاب">${ar(x.n)}</span>` : ''}<span class="dot" style="background:${Prefs.hex(x.cid)}" title="${esc(Prefs.name(x.cid))}"></span>${esc(x.b.title)}${x.pdf ? ' · صفحة ' + [...new Set(x.mem.map(m => m.pi + 1))].map(ar).join(' و') : ''}${x.mem.length > 1 ? ' · ' + ar(x.mem.length) + ' تظليلات' : ''}${x.h.tp && Prefs.topic(x.h.tp) ? `<button class="tpchip" data-tp="${esc(x.h.tp)}">#${esc(Prefs.topic(x.h.tp).name)}</button>` : ''}</div>
+    ${x.mem.map((m, j) => `<button class="nmem" data-gm="${i}|${j}" title="افتحها في الكتاب">${m.pdf ? (imgSrc(m.img) ? `<img class="nimg" src="${imgSrc(m.img)}" alt="لقطة من الصفحة">` : '') : (u => `<img class="nimg" src="${u}"${snapWAttr(u)} alt="لقطة من المقطع المظلل">`)(textSnap(m.h.text || '', m.h.c, effU(m.h), x.b.dir))}${x.mem.length > 1 && m.pdf ? `<span class="nmp">صفحة ${ar(m.pi + 1)}</span>` : ''}</button>`).join('')}${x.h.note ? `<div class="note">${esc(x.h.note)}</div>` : ''}
     <div class="acts"><button class="btn" data-go="${i}">افتح في الكتاب</button><button class="btn ghost" data-cp="${i}">نسخ</button><span style="flex:1"></span><button class="btn ghost del" data-del="${i}">حذف</button></div></article>`).join('') : `<p class="empty">${items.length ? 'لا حواشي تطابق هذه التصفية.' : 'لا حواشي بعد. افتح كتاباً وظلّل ما يهمك، وسيظهر هنا.'}</p>`;
 }
 $('#nBooks').addEventListener('click', e => { const b = e.target.closest('[data-nb]'); if (b) { S.nBook = b.dataset.nb; renderNotes(); } });
@@ -1107,21 +1165,25 @@ $('#nCards').addEventListener('click', async e => {
   }
   const dl = e.target.closest('[data-del]');
   if (dl) { const x = S.nList[+dl.dataset.del]; if (x) deleteNote(x); return; }
+  const gm = e.target.closest('[data-gm]');
+  if (gm) { const [i, j] = gm.dataset.gm.split('|').map(Number); const x = S.nList[i] && S.nList[i].mem[j]; if (!x) return; if (x.pdf) { await openBook(x.b); Pages.goToKey(x.k); return; } await openBook(x.b); if (S.book) await renderSection(x.h.s, x.h.b1); return; }
   const g = e.target.closest('[data-go]'), c = e.target.closest('[data-cp]');
-  if (c) { const x = S.nList[+c.dataset.cp]; copyText([x.pdf ? '' : (x.h.text || ''), x.h.note || ''].filter(Boolean).join('\n') + '\n— ' + x.b.title + (x.pdf ? '، صفحة ' + ar(x.pi + 1) : '')); }
+  if (c) { const x = S.nList[+c.dataset.cp]; copyText([...x.mem.map(m => m.pdf ? '' : (m.h.text || '')), x.h.note || ''].filter(Boolean).join('\n') + '\n— ' + x.b.title + (x.pdf ? '، صفحة ' + [...new Set(x.mem.map(m => m.pi + 1))].map(ar).join(' و') : '')); }
   if (g) { const x = S.nList[+g.dataset.go]; if (x.pdf) { await openBook(x.b); Pages.goToKey(x.k); return; } await openBook(x.b); if (S.book) await renderSection(x.h.s, x.h.b1); }
 });
 // delete a highlight and its note from the notes page
 async function deleteNote(x) {
-  const ok = await confirmBox('حذف الحاشية' + (x.n ? ' ' + ar(x.n) : '') + '؟', 'يُحذف التظليل وملاحظته من الكتاب في كل أجهزتك.', 'احذف', true);
+  const mem = x.mem || [x]; const ids = new Set(mem.map(m => m.h.id));
+  const ok = await confirmBox('حذف الحاشية' + (x.n ? ' ' + ar(x.n) : '') + '؟', (mem.length > 1 ? 'تُحذف ' + ar(mem.length) + ' تظليلات وملاحظتها' : 'يُحذف التظليل وملاحظته') + ' من الكتاب في كل أجهزتك.', 'احذف', true);
   if (!ok) return;
   try {
     const a = await Store.loadAnn(x.b.id);
-    const drop = list => (list || []).filter(z => z.id !== x.h.id).map(z => z.ln && z.ln.includes(x.h.id) ? Object.assign({}, z, { ln: z.ln.filter(id => id !== x.h.id) }) : z);
-    if (x.pdf) {
-      const d = await Store.loadPage(x.b.id, x.k);
-      const st = (d.st || []).filter(z => z.id !== x.h.id && z.part !== x.h.id).map(z => z.ln && z.ln.includes(x.h.id) ? Object.assign({}, z, { ln: z.ln.filter(id => id !== x.h.id) }) : z);
-      Store.savePage(x.b.id, x.k, { st, upd: now() });
+    const strip = z => z.ln && z.ln.some(id => ids.has(id)) ? Object.assign({}, z, { ln: z.ln.filter(id => !ids.has(id)) }) : z;
+    const drop = list => (list || []).filter(z => !ids.has(z.id)).map(strip);
+    for (const k of new Set(mem.filter(m => m.pdf).map(m => m.k))) {
+      const d = await Store.loadPage(x.b.id, k);
+      const st = (d.st || []).filter(z => !ids.has(z.id) && !ids.has(z.part)).map(strip);
+      Store.savePage(x.b.id, k, { st, upd: now() });
     }
     Store.saveAnn(x.b.id, Object.assign({}, a, { hl: drop(a.hl), pn: drop(a.pn), upd: now() }), 0);
     Store.flushAll();
@@ -1133,7 +1195,7 @@ async function deleteNote(x) {
 $('#copyAll').onclick = () => {
   const list = S.nList || []; if (!list.length) { toast('لا حواشي لنسخها'); return; }
   const groups = {}; list.forEach(x => { (groups[x.b.title] = groups[x.b.title] || []).push(x); });
-  const md = (S.nTopic && Prefs.topic(S.nTopic) ? `# ${Prefs.topic(S.nTopic).name}\n\n` : '') + Object.entries(groups).map(([t, xs]) => `## ${t}\n\n` + xs.map(x => [!x.pdf && x.h.text ? `> ${x.h.text}` : '', x.h.note || '', `(${[x.pdf ? 'صفحة ' + ar(x.pi + 1) : '', Prefs.name(x.cid)].filter(Boolean).join('، ')})`].filter(Boolean).join('\n')).join('\n\n')).join('\n\n');
+  const md = (S.nTopic && Prefs.topic(S.nTopic) ? `# ${Prefs.topic(S.nTopic).name}\n\n` : '') + Object.entries(groups).map(([t, xs]) => `## ${t}\n\n` + xs.map(x => [(x.mem || [x]).filter(m => !m.pdf && m.h.text).map(m => `> ${m.h.text}`).join('\n>\n'), x.h.note || '', `(${[x.pdf ? 'صفحة ' + ar(x.pi + 1) : '', Prefs.name(x.cid)].filter(Boolean).join('، ')})`].filter(Boolean).join('\n')).join('\n\n')).join('\n\n');
   copyText(md);
 };
 
@@ -1267,7 +1329,7 @@ Prefs.onChange(() => {
 // ================= API for pages.js =================
 const metaTimers = {};
 window.App = {
-  numberMap,
+  numberMap, planGroup, groupIndex,
   colorLegend,
   toast,
   confirm: confirmBox,

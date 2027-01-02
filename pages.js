@@ -1,5 +1,5 @@
 /* pages.js — page view for PDFs and notebooks: write anywhere on the page with the pencil */
-window.PAGES_BUILD = 'daftari-v19';
+window.PAGES_BUILD = 'daftari-v20';
 (function () {
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -150,7 +150,7 @@ window.PAGES_BUILD = 'daftari-v19';
     // every highlight shows in the notes page, with or without a written note
     const old = P.ann.pn || []; const oldTs = new Map(old.map(x => [x.id, x.ts]));
     const ids = new Set(P.docs[k].st.map(x => x.id));
-    const notes = P.docs[k].st.filter(x => (x.t === 'hl' || x.note || x.tp) && !(x.part && ids.has(x.part))).map(x => ({ id: x.id, k, note: x.note || '', img: x.img || null, col: x.t === 'hl' ? hlColor(x) : x.c, cid: x.t === 'hl' ? hlCid(x) : '', tp: x.tp || undefined, ln: x.ln && x.ln.length ? x.ln : undefined, y: topY(x), ts: x.ts || oldTs.get(x.id) || now() }));
+    const notes = P.docs[k].st.filter(x => (x.t === 'hl' || x.note || x.tp) && !(x.part && ids.has(x.part))).map(x => ({ id: x.id, k, note: x.note || '', img: x.img || null, col: x.t === 'hl' ? hlColor(x) : x.c, cid: x.t === 'hl' ? hlCid(x) : '', tp: x.tp || undefined, g: x.g || undefined, ln: x.ln && x.ln.length ? x.ln : undefined, y: topY(x), ts: x.ts || oldTs.get(x.id) || now() }));
     const pn = old.filter(x => x.k !== k).concat(notes);
     if (JSON.stringify(pn) === JSON.stringify(old)) return;
     const before = JSON.stringify(numbers());
@@ -277,18 +277,35 @@ window.PAGES_BUILD = 'daftari-v19';
     const image = st.img ? imgSrc(st.img) : (snap ? snap.toDataURL('image/jpeg', 0.8) : '');
     const nm = st.t === 'hl' ? Prefs.name(hlCid(st)) : '';
     const nums = numbers(); const n = nums[id];
-    const options = (P.ann && P.ann.pn ? P.ann.pn : []).filter(q => q.id !== id && nums[q.id]).sort((a, b) => nums[a.id] - nums[b.id]).map(q => ({ id: q.id, n: nums[q.id], label: 'صفحة ' + ar(P.meta.pages.indexOf(q.k) + 1) + (q.note ? ' · ' + q.note.slice(0, 50) : '') }));
+    const pn = P.ann && P.ann.pn ? P.ann.pn : [];
+    const options = pn.filter(q => q.id !== id && nums[q.id]).sort((a, b) => nums[a.id] - nums[b.id] || (a.ts || 0) - (b.ts || 0)).map(q => ({ id: q.id, n: nums[q.id], label: 'صفحة ' + ar(P.meta.pages.indexOf(q.k) + 1) + (q.note ? ' · ' + q.note.slice(0, 50) : ''), short: 'صفحة ' + ar(P.meta.pages.indexOf(q.k) + 1), note: q.note, tp: q.tp }));
+    const members = App.groupIndex(pn.some(q => q.id === id) ? pn : pn.concat([{ id, k, ts: st.ts }])).members(id).filter(z => z !== id);
     App.noteBox({ x, y, fresh, image, value: st.note, topic: st.tp, title: (n ? 'حاشية ' + ar(n) + ' · ' : '') + 'صفحة ' + ar(idx + 1) + (nm ? ' · ' + nm : ''),
-      links: { value: st.ln || [], options }, onGo: lid => { const q = (P.ann.pn || []).find(z => z.id === lid); if (q) { goToKey(q.k); setTimeout(() => flashMarker(lid), 600); } },
+      links: { value: members, options }, onGo: lid => { const q = (P.ann.pn || []).find(z => z.id === lid); if (q) { goToKey(q.k); setTimeout(() => flashMarker(lid), 600); } },
       onSave: (v, ex) => setStrokeNote(k, id, v, snap, ex), onDelete: () => setStrokeNote(k, id, ''),
       onMore: fresh && st.t === 'hl' ? () => { P.grp = { k, id, cid: hlCid(st), cont: true }; if (P.tool !== 'hl') { P.tool = 'hl'; renderTools(); } toast('ظلّل باقي الأسطر، ويرجع مربع الحاشية بعد ما توقف'); } : null });
   }
   async function setStrokeNote(k, id, v, snap, ex) {
     const old = P.docs[k].st.find(z => z.id === id) || {};
     const tp = ex ? (ex.topic || undefined) : old.tp;
-    const ln = ex && ex.links ? (ex.links.length ? ex.links : undefined) : old.ln;
-    patchStroke(k, id, { note: v || undefined, tp, ln, q: undefined, ts: old.ts || now() });
-    if (!v && !tp && !ln) return;
+    const pn = (P.ann && P.ann.pn ? P.ann.pn : []).filter(q => q.id !== id).concat([{ id, k, ts: old.ts || now(), g: old.g, ln: old.ln, note: old.note, tp: old.tp }]);
+    const plan = App.planGroup(pn, id, v || undefined, tp, ex && ex.links ? ex.links : undefined);
+    if (plan[id]) plan[id].q = undefined;
+    if (plan[id] && !old.ts) plan[id].ts = now();
+    const kOfId = Object.fromEntries(pn.map(q => [q.id, q.k]));
+    const byPage = {}; Object.keys(plan).forEach(sid => { const pk = kOfId[sid]; if (pk) (byPage[pk] = byPage[pk] || {})[sid] = plan[sid]; });
+    for (const [pk, patches] of Object.entries(byPage)) {
+      const fix = list => list.map(x => patches[x.id] ? Object.assign({}, x, patches[x.id]) : x);
+      if (P.docs[pk]) { P.docs[pk].st = fix(P.docs[pk].st); drawPage(pk); savePageInk(pk); }
+      else {
+        // a page not open now: change it in storage and in the index
+        const d = await Store.loadPage(P.meta.id, pk); const up = now();
+        Store.savePage(P.meta.id, pk, { st: fix(d.st || []), upd: up });
+        P.ann.pn = (P.ann.pn || []).map(q => patches[q.id] ? Object.assign({}, q, patches[q.id]) : q); saveAnnDoc(300);
+      }
+    }
+    Object.keys(P.docs).forEach(key => drawPage(key));
+    if (!v && !tp) return;
     toast(tp && Prefs.topic(tp) ? 'حُفظت في الحواشي، ضمن «' + Prefs.topic(tp).name + '»' : 'حُفظت الملاحظة في الحواشي');
     const cur = P.docs[k].st.find(z => z.id === id); if (!cur || cur.img) return;
     const c = snap || snapCanvas(k, cur); if (!c) return;
@@ -337,7 +354,7 @@ window.PAGES_BUILD = 'daftari-v19';
     const ids = new Set(d.st.map(s => s.id));
     const mk = d.st.filter(s => (s.t === 'hl' || s.note || s.tp) && !(s.part && ids.has(s.part))).map(s => {
       const bb = bboxOf(s); const x = Math.min(W - 140, bb[2] + 40), y = Math.max(140, bb[1] - 30);
-      const n = nums[s.id]; const full = s.note || s.tp || (s.ln && s.ln.length);
+      const n = nums[s.id]; const full = s.note || s.tp || s.g || (s.ln && s.ln.length);
       const label = n ? ar(n) : '•';
       return `<g class="nmk" data-n="${esc(s.id)}" transform="translate(${x},${y})"><circle r="${label.length > 1 ? 150 : 125}" fill="${full ? '#0D0D0D' : '#ffffff'}" stroke="#0D0D0D" stroke-width="18"/><text y="52" text-anchor="middle" font-size="150" font-weight="700" font-family="Thmanyah Sans, sans-serif" fill="${full ? '#ffffff' : '#0D0D0D'}">${label}</text></g>`;
     }).join('');
