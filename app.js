@@ -7,7 +7,7 @@ const ar = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
 const now = () => Date.now();
 const uidGen = () => Math.random().toString(36).slice(2, 10) + now().toString(36).slice(-4);
 // keep equal to VERSION in sw.js: the "load update" button compares the two
-const APP_VERSION = 'daftari-v20';
+const APP_VERSION = 'daftari-v21';
 window.APP_BUILD = APP_VERSION;
 // highlight colours and their meanings come from Prefs (editable in the settings page)
 const hlIds = () => Prefs.colors().map(c => c.id);
@@ -56,7 +56,7 @@ const KFONTS = { thmanyah: '"Thmanyah Serif Text","Thmanyah Sans",serif', amiri:
 applySet();
 
 // ---------- state ----------
-const S = { lib: [], filter: 'all', sf: 'all', q: '', meta: null, book: null, ann: null, annUpd: 0, sec: 0, ink: {}, inkUpd: {}, tool: 'hl', color: firstColor(), penColor: 1, undo: [], redo: [], penSeen: false, unsub: [], nBook: 'all', nColor: '', nTopic: '', nq: '' };
+const S = { lib: [], filter: 'all', sf: 'all', folder: '', sel: null, q: '', meta: null, book: null, ann: null, annUpd: 0, sec: 0, ink: {}, inkUpd: {}, tool: 'hl', color: firstColor(), penColor: 1, undo: [], redo: [], penSeen: false, unsub: [], nBook: 'all', nColor: '', nTopic: '', nq: '' };
 const guideMeta = () => { const p = (() => { try { return JSON.parse(localStorage.getItem('maktaba.guide') || '{}'); } catch (e) { return {}; } })(); return Object.assign({ type: 'book', id: 'guide', title: Parse.GUIDE.title, author: Parse.GUIDE.author, builtin: true, secs: Parse.GUIDE.sections.map(s => [s.t, s.b.length]), pct: 0, opened: 0, added: 0 }, p); };
 
 // ---------- ui helpers ----------
@@ -160,31 +160,119 @@ function tileMeta(b) {
   if (k === 'pdf') return 'PDF · ' + ar((b.pages || []).length || b.n || 0) + ' صفحة' + (b.pct > 0 ? ' · ' + pctText(b.pct) : '');
   return 'كتاب · ' + (b.pct >= 0.98 ? 'انتهيت' : b.pct > 0 ? 'قرأت ' + pctText(b.pct) : 'لم يبدأ');
 }
+const FOLDER_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>';
+const inFolder = b => !!(b && b.folder && Prefs.folder(b.folder));
+// a small cover peeking out of a folder
+function miniCover(m) {
+  if (m.cover && /^data:image\/(jpeg|png);base64,/.test(m.cover)) return `<i style="background-image:url('${m.cover}')"></i>`;
+  let h = 0; for (const ch of (m.id || m.title)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return `<i style="background:${m.builtin ? '#F3F1EC' : COVERS[h % COVERS.length][0]}"></i>`;
+}
+function folderArt(f, books) { return `<div class="fart" style="--fc:${f.color}"><span class="fback"></span><span class="fmini">${books.slice(0, 3).map(miniCover).join('')}</span><span class="ffront">${FOLDER_SVG}</span></div>`; }
 function renderLibrary() {
   const books = allBooks();
   const q = S.q.trim();
+  if (S.folder && !Prefs.folder(S.folder)) S.folder = '';
+  const fold = S.sf === 'fav' ? null : (S.folder ? Prefs.folder(S.folder) : null);
+  const byOpened = (a, b) => (b.opened || b.added || 0) - (a.opened || a.added || 0);
   let list = books.filter(b => (S.filter === 'all' || kindOf(b) === S.filter) && (S.sf !== 'fav' || b.fav));
+  // inside a folder: its books; at the top level: the folders, then books in no folder (a search looks everywhere)
+  if (fold) list = list.filter(b => b.folder === fold.id);
+  else if (S.sf !== 'fav' && !q) list = list.filter(b => !inFolder(b));
   if (q) list = list.filter(b => (b.title + ' ' + (b.author || '')).includes(q));
-  list.sort((a, b) => (b.opened || b.added || 0) - (a.opened || a.added || 0));
-  $('#libTitle').textContent = S.sf === 'fav' ? 'المفضلة' : 'المستندات';
+  list.sort(byOpened);
+  const fl = !fold && S.sf !== 'fav' && !q && S.filter === 'all' ? Prefs.folders() : [];
+  $('#libTitle').innerHTML = S.sf === 'fav' ? 'المفضلة' : fold ? `<span class="fti" style="color:${fold.color}">${FOLDER_SVG}</span>${esc(fold.name)}` : 'المستندات';
+  $('#libCrumb').hidden = !fold;
+  $('#newBtn').lastChild.textContent = fold ? 'إضافة' : 'جديد';
+  $('#selBtn').textContent = S.sel ? 'تم' : 'تحديد';
+  $('#libraryView').classList.toggle('selecting', !!S.sel);
   const busy = S.busy ? `<div class="busy">${esc(S.busy)}</div>` : '';
   const star = '<svg class="favs" viewBox="0 0 24 24" aria-label="في المفضلة"><path d="M12 4l2.4 5 5.4.7-4 3.8 1 5.4L12 16.4 7.2 18.9l1-5.4-4-3.8 5.4-.7z"/></svg>';
-  const empty = !list.length ? `<p class="lempty">${S.sf === 'fav' ? 'ما فيه شي في المفضلة بعد. من قائمة أي كتاب اختر «أضف للمفضلة».' : q ? 'ما لقيت شي بهذا الاسم.' : 'ما فيه شي هنا بعد. اضغط «جديد» لتستورد كتاباً أو تبدأ دفتراً.'}</p>` : '';
-  $('#books').innerHTML = busy + empty + list.map(b => `<div class="tile book" data-id="${esc(b.id)}">
-      <button class="open" data-open="${esc(b.id)}" aria-label="افتح ${esc(b.title)}">${coverHTML(b)}${b.fav ? star : ''}</button>
+  const check = id => S.sel ? `<span class="selck${S.sel.has(id) ? ' on' : ''}" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 12l4 4 8-9"/></svg></span>` : '';
+  const empty = !list.length && !fl.length ? `<p class="lempty">${S.sf === 'fav' ? 'ما فيه شي في المفضلة بعد. من قائمة أي كتاب اختر «أضف للمفضلة».' : fold ? 'المجلد فاضي. اضغط «إضافة» لتستورد ملفاً فيه، أو انقل له كتباً من المستندات بزر «تحديد».' : q ? 'ما لقيت شي بهذا الاسم.' : 'ما فيه شي هنا بعد. اضغط «جديد» لتستورد كتاباً أو تبدأ دفتراً.'}</p>` : '';
+  const ftiles = fl.map(f => { const fb = books.filter(b => b.folder === f.id).sort(byOpened); return `<div class="tile folder" data-fid="${esc(f.id)}">
+      <button class="open" data-fopen="${esc(f.id)}" aria-label="افتح مجلد ${esc(f.name)}">${folderArt(f, fb)}</button>
+      <div class="tinfo"><button class="tt" data-fmore="${esc(f.id)}" aria-label="خيارات ${esc(f.name)}"><span>${esc(f.name)}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>
+        <span class="tsub">مجلد · ${ar(fb.length)} ${fb.length === 1 ? 'مستند' : 'مستندات'}</span></div>
+    </div>`; }).join('');
+  $('#books').innerHTML = busy + empty + ftiles + list.map(b => `<div class="tile book" data-id="${esc(b.id)}">
+      <button class="open" data-open="${esc(b.id)}" aria-label="افتح ${esc(b.title)}">${coverHTML(b)}${b.fav ? star : ''}${b.builtin ? '' : check(b.id)}</button>
       <div class="tinfo">
         ${b.builtin ? `<span class="tt">${esc(b.title)}</span>` : `<button class="tt" data-more="${esc(b.id)}" aria-label="خيارات ${esc(b.title)}"><span>${esc(b.title)}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>`}
-        <span class="tsub">${esc(tileMeta(b))}</span>
+        <span class="tsub">${esc(tileMeta(b))}${(q || S.sf === 'fav') && inFolder(b) ? ' · ' + esc(Prefs.folder(b.folder).name) : ''}</span>
         ${kindOf(b) !== 'nb' ? `<span class="prog"><i style="width:${Math.round((b.pct || 0) * 100)}%"></i></span>` : ''}
       </div>
     </div>`).join('');
+  const n = S.sel ? S.sel.size : 0;
+  $('#selBar').hidden = !S.sel; $('#selN').textContent = n ? 'تم اختيار ' + ar(n) : 'اختر الكتب';
+  $('#selMove').disabled = !n; $('#selFav').disabled = !n;
   sideCounts();
 }
+// ---------- folders ----------
+function openFolder(id) { S.folder = id || ''; S.sf = 'all'; S.sel = null; if (document.body.dataset.view !== 'library') location.hash = 'library'; else { renderLibrary(); sideActive(); } window.scrollTo(0, 0); }
+async function folderDialog(f, moving) {
+  let color = f ? f.color : Prefs.FOLDER_COLORS[0];
+  const p = modal(`<h3>${f ? 'تعديل المجلد' : 'مجلد جديد'}</h3>
+    <div class="fprev" id="fPrev">${folderArt({ color }, moving || (f ? S.lib.filter(b => b.folder === f.id) : []))}</div>
+    <label>اسم المجلد<input id="fName" value="${esc(f ? f.name : '')}" placeholder="مثلاً: القانون المدني"></label>
+    <div class="fcolors" id="fCols" role="radiogroup" aria-label="لون المجلد">${Prefs.FOLDER_COLORS.map(c => `<button type="button" data-fc="${c}" style="background:${c}" aria-label="لون" aria-pressed="${c === color}"></button>`).join('')}</div>
+    ${moving && moving.length ? `<p class="fhint">ينتقل له ${moving.length === 1 ? 'الكتاب المحدد' : ar(moving.length) + ' كتب محددة'}</p>` : ''}
+    <div class="row"><button class="btn ghost" data-r="no">إلغاء</button><button class="btn" data-r="ok">${f ? 'حفظ' : 'إنشاء'}</button></div>`,
+    box => ({ name: box.querySelector('#fName').value.trim(), color }));
+  const cols = $('#fCols');
+  cols.onclick = e => { const b = e.target.closest('[data-fc]'); if (!b) return; color = b.dataset.fc; cols.querySelectorAll('[data-fc]').forEach(x => x.setAttribute('aria-pressed', x === b)); $('#fPrev .fart').style.setProperty('--fc', color); };
+  $('#fName').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('#mbox [data-r=ok]').click(); } };
+  const r = await p;
+  if (!r) return null;
+  if (f) { Prefs.updateFolder(f.id, { name: r.name || f.name, color: r.color }); return f.id; }
+  if (!r.name) { toast('اكتب اسم المجلد'); return null; }
+  return Prefs.addFolder(r.name, r.color);
+}
+async function moveBooks(ids, fid) {
+  const f = fid ? Prefs.folder(fid) : null;
+  for (const id of ids) { const m = S.lib.find(b => b.id === id); if (!m || (m.folder || '') === (fid || '')) continue; if (fid) m.folder = fid; else delete m.folder; await App.saveMeta(m); }
+  toast(f ? (ids.length === 1 ? 'نُقل إلى «' + f.name + '»' : 'نُقل ' + ar(ids.length) + ' كتب إلى «' + f.name + '»') : 'رجع للمستندات');
+}
+// choose where some books go: a folder, «no folder», or a new folder
+function pickFolder(anchor, ids) {
+  const cur = ids.length === 1 ? (S.lib.find(b => b.id === ids[0]) || {}).folder : null;
+  const items = Prefs.folders().filter(f => f.id !== cur).map(f => ({ k: f.id, label: f.name, sub: ar(S.lib.filter(b => b.folder === f.id).length) + ' مستندات' }));
+  if (ids.some(id => inFolder(S.lib.find(b => b.id === id)))) items.push({ k: '__out', label: 'بدون مجلد', sub: 'يرجع للمستندات' });
+  items.push({ k: '__new', label: 'مجلد جديد…', sub: '' });
+  anchorMenu(anchor, items, async k => {
+    if (k === '__new') { const moving = S.lib.filter(b => ids.includes(b.id)); const id = await folderDialog(null, moving); if (!id) return; await moveBooks(ids, id); }
+    else await moveBooks(ids, k === '__out' ? '' : k);
+    S.sel = null; renderLibrary();
+  });
+  $('#legend').querySelectorAll('[data-mk]').forEach(b => { const f = Prefs.folder(b.dataset.mk); if (f) b.insertAdjacentHTML('afterbegin', `<span class="mfi" style="color:${f.color}">${FOLDER_SVG}</span>`); });
+}
+async function folderMenu(f) {
+  const n = S.lib.filter(b => b.folder === f.id).length;
+  const r = await modal(`<h3>${esc(f.name)}</h3><p>مجلد · ${ar(n)} ${n === 1 ? 'مستند' : 'مستندات'}</p>
+    <button class="btn ghost wide" data-r="edit">تعديل الاسم واللون</button>
+    <div class="row"><button class="btn danger" data-r="del">حذف المجلد</button><span style="flex:1"></span><button class="btn ghost" data-r="no">إغلاق</button></div>`);
+  if (r === 'edit') { await folderDialog(f); renderLibrary(); return; }
+  if (r === 'del') {
+    const ok = await confirmBox('حذف مجلد «' + f.name + '»؟', n ? 'الكتب اللي فيه ما تنحذف، ترجع للمستندات.' : 'المجلد فاضي.', 'احذف المجلد', true);
+    if (!ok) return;
+    for (const m of S.lib.filter(b => b.folder === f.id)) { delete m.folder; await App.saveMeta(m); }
+    if (S.folder === f.id) S.folder = '';
+    Prefs.removeFolder(f.id); renderLibrary(); toast('حُذف المجلد');
+  }
+}
+$('#libCrumb').onclick = () => openFolder('');
+$('#selBtn').onclick = () => { S.sel = S.sel ? null : new Set(); renderLibrary(); };
+$('#selMove').onclick = e => { if (S.sel && S.sel.size) pickFolder(e.currentTarget, [...S.sel]); };
+$('#selFav').onclick = async () => { if (!S.sel || !S.sel.size) return; const ms = S.lib.filter(b => S.sel.has(b.id)); const on = !ms.every(m => m.fav); for (const m of ms) { m.fav = on || undefined; await App.saveMeta(m); } toast(on ? 'أُضيفت للمفضلة' : 'أُزيلت من المفضلة'); S.sel = null; renderLibrary(); };
+$('#sideFAdd').onclick = async () => { const id = await folderDialog(null); if (id) openFolder(id); };
 // "+ جديد": import a book or start a notebook
 $('#newBtn').addEventListener('click', e => anchorMenu(e.currentTarget, [
   { k: 'imp', label: 'استيراد كتاب أو ملف PDF', sub: 'PDF · ePub · نص' },
   { k: 'nb', label: 'دفتر جديد', sub: 'صفحات فارغة للكتابة بالقلم' },
-], k => { if (k === 'imp') $('#file').click(); else newNotebook(); }));
+].concat(S.folder ? [] : [{ k: 'fold', label: 'مجلد جديد', sub: 'تجمع فيه عدداً من الكتب' }]), k => { if (k === 'imp') $('#file').click(); else if (k === 'fold') $('#sideFAdd').click(); else newNotebook(); }));
+// a file added while a folder is open goes into it
+const intoFolder = meta => { if (S.folder && Prefs.folder(S.folder) && document.body.dataset.view === 'library') meta.folder = S.folder; return meta; };
 function anchorMenu(anchor, items, onPick) {
   const lg = $('#legend');
   if (!lg.hidden && lg._anchor === anchor) { lg.hidden = true; return; }
@@ -207,9 +295,10 @@ function placePop(lg, anchor) {
 function sideActive() {
   const v = document.body.dataset.view;
   $$('#side .sn').forEach(a => {
-    const on = a.dataset.v === v && (v !== 'library' || (a.dataset.sf || 'all') === (S.sf || 'all')) && !(v === 'notes' && S.nTopic);
+    const on = a.dataset.v === v && (v !== 'library' || ((a.dataset.sf || 'all') === (S.sf || 'all') && !(S.folder && S.sf !== 'fav'))) && !(v === 'notes' && S.nTopic);
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
+  $$('#sideFolders [data-sfold]').forEach(a => { if (v === 'library' && S.sf !== 'fav' && S.folder === a.dataset.sfold) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   $$('#sideTopics [data-st]').forEach(a => { if (v === 'notes' && S.nTopic === a.dataset.st) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   const sq = $('#sideQ'); if (sq && document.activeElement !== sq) sq.value = v === 'notes' ? (S.nq || '') : (S.q || '');
 }
@@ -230,6 +319,7 @@ function sideCounts() {
 }
 function renderSide() {
   $('#cntNotes').textContent = sideStats.notes ? ar(sideStats.notes) : '';
+  $('#sideFolders').innerHTML = Prefs.folders().map(f => { const n = S.lib.filter(b => b.folder === f.id).length; return `<a class="st sf" href="#library" data-sfold="${esc(f.id)}"><span class="sfi" style="color:${f.color}">${FOLDER_SVG}</span><span class="stn">${esc(f.name)}</span><em>${n ? ar(n) : ''}</em></a>`; }).join('');
   const tps = Prefs.topics();
   $('#sideTopics').innerHTML = tps.map(t => `<a class="st" href="#notes" data-st="${esc(t.id)}"><span class="tpi" aria-hidden="true">#</span><span class="stn">${esc(t.name)}</span><em>${sideStats.tc[t.id] ? ar(sideStats.tc[t.id]) : ''}</em></a>`).join('');
   sideActive();
@@ -237,9 +327,10 @@ function renderSide() {
 $('#side').addEventListener('click', e => {
   const st = e.target.closest('[data-st]');
   if (st) { S.nTopic = st.dataset.st; S.nBook = 'all'; S.nColor = ''; if (document.body.dataset.view === 'notes') { e.preventDefault(); renderNotes(); sideActive(); } return; }
+  const sfo = e.target.closest('[data-sfold]'); if (sfo) { e.preventDefault(); openFolder(sfo.dataset.sfold); return; }
   const sn = e.target.closest('.sn[data-v]');
   if (sn) {
-    if (sn.dataset.v === 'library') { S.sf = sn.dataset.sf || 'all'; if (document.body.dataset.view === 'library') { e.preventDefault(); renderLibrary(); sideActive(); } }
+    if (sn.dataset.v === 'library') { S.sf = sn.dataset.sf || 'all'; S.folder = ''; S.sel = null; if (document.body.dataset.view === 'library') { e.preventDefault(); renderLibrary(); sideActive(); } }
     if (sn.dataset.v === 'notes') { S.nTopic = ''; if (document.body.dataset.view === 'notes') { e.preventDefault(); renderNotes(); sideActive(); } }
   }
 });
@@ -248,10 +339,14 @@ $('#sideQ').addEventListener('input', e => {
   if (document.body.dataset.view === 'notes') { S.nq = v; $('#nq').value = v; renderNotes(); }
   else { S.q = v; $('#q').value = v; if (document.body.dataset.view !== 'library') location.hash = 'library'; else renderLibrary(); }
 });
-Prefs.onChange(renderSide);
+Prefs.onChange(() => { renderSide(); if (document.body.dataset.view === 'library') renderLibrary(); });
 
 $('#books').addEventListener('click', e => {
-  const o = e.target.closest('[data-open]'); if (o) { const m = allBooks().find(b => b.id === o.dataset.open); if (m) openBook(m); return; }
+  const fo = e.target.closest('[data-fopen]'); if (fo) { openFolder(fo.dataset.fopen); return; }
+  const fm = e.target.closest('[data-fmore]'); if (fm) { const f = Prefs.folder(fm.dataset.fmore); if (f) folderMenu(f); return; }
+  const o = e.target.closest('[data-open]');
+  if (o && S.sel) { const id = o.dataset.open; if (allBooks().find(b => b.id === id && !b.builtin)) { if (S.sel.has(id)) S.sel.delete(id); else S.sel.add(id); renderLibrary(); } return; }
+  if (o) { const m = allBooks().find(b => b.id === o.dataset.open); if (m) openBook(m); return; }
   const mo = e.target.closest('[data-more]'); if (mo) bookMenu(allBooks().find(b => b.id === mo.dataset.more));
 });
 $('#filters').addEventListener('click', e => { const c = e.target.closest('.chip'); if (!c) return; S.filter = c.dataset.f; $$('#filters .chip').forEach(x => x.setAttribute('aria-pressed', x === c)); renderLibrary(); });
@@ -263,8 +358,10 @@ async function bookMenu(m) {
     <label>العنوان<input id="mt" value="${esc(m.title)}"></label>
     <label>المؤلف<input id="ma" value="${esc(m.author || '')}"></label>
     <button class="btn ghost wide" data-r="fav">${m.fav ? 'أزل من المفضلة' : 'أضف للمفضلة'}</button>
+    <button class="btn ghost wide" data-r="fold">${inFolder(m) ? 'في مجلد «' + esc(Prefs.folder(m.folder).name) + '» · نقل' : 'نقل إلى مجلد'}</button>
     <div class="row"><button class="btn danger" data-r="del">حذف الكتاب</button><span style="flex:1"></span><button class="btn ghost" data-r="no">إلغاء</button><button class="btn" data-r="ok">حفظ</button></div>`,
     box => ({ t: box.querySelector('#mt').value.trim(), a: box.querySelector('#ma').value.trim() }));
+  if (r === 'fold') { const t = document.querySelector(`.tile[data-id="${CSS.escape(m.id)}"] .tt`) || $('#newBtn'); pickFolder(t, [m.id]); return; }
   if (r === 'fav') { m.fav = !m.fav || undefined; await App.saveMeta(m); renderLibrary(); toast(m.fav ? 'أُضيف للمفضلة' : 'أُزيل من المفضلة'); return; }
   if (r === 'del') {
     const ok = await confirmBox('حذف الكتاب؟', 'سيُحذف الكتاب وكل ما ظللته وكتبته فيه من كل أجهزتك، ولا يمكن التراجع عن ذلك.', 'احذف نهائياً', true);
@@ -291,7 +388,7 @@ $('#file').addEventListener('change', async e => {
       let asset = null;
       try { asset = await Store.putContent(id, book); } catch (err) { toast('حُفظ الكتاب على هذا الجهاز فقط: ' + ((err && err.code === 'too_large') ? 'حجمه كبير' : 'تعذر رفعه الآن')); }
       const meta = { type: 'book', id, title: book.title, author: book.author || '', dir: book.dir, asset, fmt: (f.name.split('.').pop() || '').toLowerCase(), secs: book.sections.map(s => [s.t, s.b.length]), blocks: book.sections.reduce((n, s) => n + s.b.length, 0), added: now(), opened: 0, pct: 0, sec: 0 };
-      await Store.saveMeta(meta);
+      intoFolder(meta); await Store.saveMeta(meta);
       if (!S.lib.some(b => b.id === id)) S.lib.push(meta);
       toast('أُضيف «' + book.title + '»');
     } catch (err) { toast((err && err.message) || 'تعذر استيراد الملف'); }
@@ -319,7 +416,7 @@ async function importPdf(f) {
   try { meta.assets = await Store.putPdf(meta.id, f, (i, n) => { if (n > 1) { S.busy = 'أرفع «' + meta.title + '»: الجزء ' + ar(i) + ' من ' + ar(n); renderLibrary(); } }, false, up); }
   catch (err) { meta.assets = null; toast('حُفظ الملف على هذا الجهاز فقط، لأني لم أستطع رفعه إلى حسابك الآن'); }
   if (up !== f) toast('ضغطت «' + meta.title + '» من ' + ar(Math.round(f.size / 1048576)) + ' إلى ' + ar(Math.round(up.size / 1048576)) + ' ميغابايت قبل رفعه');
-  await Store.saveMeta(meta);
+  intoFolder(meta); await Store.saveMeta(meta);
   if (!S.lib.some(b => b.id === meta.id)) S.lib.push(meta);
   toast('أُضيف «' + meta.title + '»، ' + ar(meta.pages.length) + ' صفحة');
 }
@@ -366,7 +463,7 @@ async function newNotebook() {
     <div class="row"><button class="btn ghost" data-r="no">إلغاء</button><button class="btn" data-r="ok">أنشئ الدفتر</button></div>`,
     box => ({ t: box.querySelector('#nbt').value.trim() || 'دفتر جديد', tpl: (box.querySelector('#nbs [aria-pressed=true]') || {}).dataset?.t || 'lined' }));
   if (!r) return;
-  const meta = Pages.newNotebook(r.t, r.tpl);
+  const meta = intoFolder(Pages.newNotebook(r.t, r.tpl));
   await Store.saveMeta(meta); S.lib.push(meta); renderLibrary(); openBook(meta);
 }
 document.addEventListener('click', e => { const b = e.target.closest('#nbs [data-t]'); if (b) document.querySelectorAll('#nbs button').forEach(x => x.setAttribute('aria-pressed', x === b)); });

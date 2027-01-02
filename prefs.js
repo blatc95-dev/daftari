@@ -14,13 +14,13 @@
   const uid = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-3);
   const clean = s => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 60);
 
-  let data = { colors: DEFAULT_COLORS.map(c => Object.assign({}, c)), topics: [], upd: 0 };
-  try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && Array.isArray(s.colors) && s.colors.length) data = s; } catch (e) { /* defaults */ }
+  let data = { colors: DEFAULT_COLORS.map(c => Object.assign({}, c)), topics: [], folders: [], upd: 0 };
+  try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && Array.isArray(s.colors) && s.colors.length) data = Object.assign({ folders: [] }, s); } catch (e) { /* defaults */ }
 
   function adopt(d) {
     if (!d || !Array.isArray(d.colors) || !d.colors.length) return false;
     if ((d.upd || 0) <= (data.upd || 0)) return false;
-    data = { colors: d.colors, topics: Array.isArray(d.topics) ? d.topics : [], upd: d.upd };
+    data = { colors: d.colors, topics: Array.isArray(d.topics) ? d.topics : [], folders: Array.isArray(d.folders) ? d.folders : [], upd: d.upd };
     try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { /* ignore */ }
     listeners.forEach(f => { try { f(); } catch (e) { /* ignore */ } });
     return true;
@@ -37,7 +37,7 @@
   function save() {
     data.upd = Date.now();
     try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { /* ignore */ }
-    if (window.Store && Store.saveDoc) Store.saveDoc(DOC, { type: 'settings', colors: data.colors, topics: data.topics, upd: data.upd }, 600);
+    if (window.Store && Store.saveDoc) Store.saveDoc(DOC, { type: 'settings', colors: data.colors, topics: data.topics, folders: data.folders || [], upd: data.upd }, 600);
     listeners.forEach(f => { try { f(); } catch (e) { /* ignore */ } });
   }
 
@@ -84,5 +84,13 @@
   function renameTopic(id, nm) { nm = clean(nm); if (!nm) return; data.topics = data.topics.map(t => t.id === id ? Object.assign({}, t, { name: nm }) : t); save(); }
   function removeTopic(id) { data.topics = data.topics.filter(t => t.id !== id); save(); }
 
-  window.Prefs = { init, colors, cid, color, hex, name, style, fill, addColor, updateColor, removeColor, moveColor, topics, topic, addTopic, renameTopic, removeTopic, onChange: f => listeners.add(f) };
+  // ---------- folders: a book sits in one folder (its meta's folder) ----------
+  const FOLDER_COLORS = ['#2B6BEA', '#2E9E5B', '#C9A227', '#E2462C', '#8A5CF6', '#6E6E73'];
+  const folders = () => (data.folders || []).slice();
+  const folder = id => (data.folders || []).find(x => x.id === id) || null;
+  function addFolder(nm, color) { nm = clean(nm); if (!nm) return null; const x = { id: 'f' + uid(), name: nm, color: FOLDER_COLORS.includes(color) ? color : FOLDER_COLORS[0] }; data.folders = folders().concat([x]); save(); return x.id; }
+  function updateFolder(id, patch) { data.folders = folders().map(x => x.id === id ? Object.assign({}, x, patch.name ? { name: clean(patch.name) || x.name } : {}, FOLDER_COLORS.includes(patch.color) ? { color: patch.color } : {}) : x); save(); }
+  function removeFolder(id) { data.folders = folders().filter(x => x.id !== id); save(); }
+
+  window.Prefs = { FOLDER_COLORS, folders, folder, addFolder, updateFolder, removeFolder, init, colors, cid, color, hex, name, style, fill, addColor, updateColor, removeColor, moveColor, topics, topic, addTopic, renameTopic, removeTopic, onChange: f => listeners.add(f) };
 })();

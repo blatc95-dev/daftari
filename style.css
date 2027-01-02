@@ -572,3 +572,46 @@ body{background:var(--app)}
 .ncard .nmem{display:block;width:100%;border:0;background:none;padding:0;margin:0 0 8px;text-align:inherit;cursor:pointer}
 .ncard .nmem:last-of-type{margin-bottom:0}
 .ncard .nmp{display:block;font-size:12px;color:var(--mute,#6E6E73);margin-top:3px}
+
+/* ---------- folders ---------- */
+.lhd{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0}
+.crumb{border:0;background:none;padding:0;color:var(--accent);font-size:16px;display:flex;align-items:center;gap:2px}
+.crumb[hidden]{display:none}
+.crumb svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#libTitle{display:flex;align-items:center;gap:10px}
+#libTitle .fti svg{width:32px;height:32px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;display:block}
+.selbtn{min-height:36px;padding:0 12px;color:var(--accent)}
+.tile.folder>button.open{aspect-ratio:3/4;display:flex;flex-direction:column;justify-content:flex-end}
+.fart{--fc:#2B6BEA;position:relative;width:100%;aspect-ratio:17/15}
+.fart .fback{position:absolute;inset:9% 0 0 0;background:var(--fc);filter:brightness(.86);border-radius:12px}
+.fart .fback::before{content:"";position:absolute;top:-10%;right:6%;width:38%;height:16%;background:inherit;border-radius:8px 8px 0 0}
+.fart .fmini{position:absolute;left:0;right:0;bottom:24%;height:50%;display:flex;justify-content:center;align-items:flex-end}
+.fart .fmini i{width:28%;aspect-ratio:3/4;border-radius:2px 5px 5px 2px;background-size:cover;background-position:center;box-shadow:0 1px 3px #00000040;margin:0 -3%}
+.fart .fmini i:nth-child(1){transform:rotate(-8deg)}.fart .fmini i:nth-child(3){transform:rotate(7deg)}
+.fart .ffront{position:absolute;left:0;right:0;bottom:0;height:50%;background:var(--fc);border-radius:12px;box-shadow:inset 0 1px 0 #ffffff55,0 8px 18px #0000001f;display:flex;align-items:flex-end;padding:0 0 10px 12px;box-sizing:border-box}
+.fart .ffront svg{width:20px;height:20px;fill:none;stroke:#ffffffd9;stroke-width:1.8;stroke-linejoin:round}
+.selck{position:absolute;bottom:8px;left:8px;width:26px;height:26px;border-radius:50%;border:2px solid #fff;background:#00000040;box-shadow:0 1px 3px #0004;display:flex;align-items:center;justify-content:center;box-sizing:border-box}
+.selck svg{width:16px;height:16px;fill:none;stroke:#fff;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;opacity:0}
+.selck.on{background:var(--accent)}.selck.on svg{opacity:1}
+.selecting .tile.folder{opacity:.4;pointer-events:none}
+.selbar{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);z-index:40;display:flex;align-items:center;gap:6px;background:var(--card,#fff);border-radius:16px;padding:6px;box-shadow:0 8px 30px #00000026,0 0 0 1px #0000000d}
+.selbar[hidden]{display:none}
+.selbar #selN{font-size:14px;color:var(--muted);padding:0 10px;white-space:nowrap}
+.selbar .btn{min-height:44px;display:flex;align-items:center;gap:8px;white-space:nowrap}
+.selbar .btn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+.selbar .btn:disabled{opacity:.45}
+.sfh{display:flex;align-items:center;justify-content:space-between}
+.sfh button{border:0;background:none;color:var(--accent);padding:0;width:28px;height:28px;display:flex;align-items:center;justify-content:center}
+.sfh svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
+.sidefolders{display:flex;flex-direction:column;gap:1px}
+.st.sf .sfi svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;display:block}
+.st[aria-current=page]{background:var(--accent-soft,#E6EEFD);color:var(--accent);font-weight:700}
+.fprev{display:flex;justify-content:center}.fprev .fart{width:150px}
+.fcolors{display:flex;gap:14px;justify-content:center;padding:4px 0}
+.fcolors button{width:34px;height:34px;border-radius:50%;border:0;padding:0}
+.fcolors button[aria-pressed=true]{box-shadow:0 0 0 3px var(--card,#fff),0 0 0 5px var(--ink)}
+.fhint{font-size:14px;color:var(--muted);margin:0;text-align:center}
+.legend .mfi{flex:none}
+.legend .mfi svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;display:block}
+@media (max-width:760px){.selbar{bottom:78px}}
+.tile.folder>button.open{background:none!important;border:0!important;box-shadow:none!important;padding:0;overflow:visible}

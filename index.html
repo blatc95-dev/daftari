@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="app-version" content="daftari-v20">
+<meta name="app-version" content="daftari-v21">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="دفتري">
 <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
@@ -33,6 +33,8 @@
     <a class="sn" href="#notes" data-v="notes"><svg viewBox="0 0 24 24"><path d="M5 4h14v12l-4 4H5z"/><path d="M15 20v-4h4M8 9h8M8 13h5"/></svg><span>الحواشي</span><em id="cntNotes"></em></a>
     <a class="sn phone" href="#settings" data-v="settings"><svg viewBox="0 0 24 24"><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/><circle cx="12" cy="12" r="3"/></svg><span>الإعدادات</span></a>
   </nav>
+  <div class="sidesec sfh"><span>المجلدات</span><button id="sideFAdd" type="button" aria-label="مجلد جديد"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div>
+  <div class="sidefolders" id="sideFolders"></div>
   <div class="sidesec">المواضيع</div>
   <div class="sidetopics" id="sideTopics"></div>
   <a class="sideadd" href="#settings">+ موضوع جديد</a>
@@ -43,8 +45,9 @@
 <div class="shellmain">
 <main id="libraryView" class="view">
   <div class="vhead">
-    <h1 id="libTitle">المستندات</h1>
+    <div class="lhd"><button class="crumb" id="libCrumb" type="button" hidden><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>المستندات</button><h1 id="libTitle">المستندات</h1></div>
     <div class="vacts">
+      <button class="btn ghost selbtn" id="selBtn" type="button">تحديد</button>
       <label class="search"><span class="sr">ابحث في الكتب</span><input type="search" id="q" placeholder="ابحث بالعنوان أو المؤلف"></label>
       <button class="btn newbtn" id="newBtn"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>جديد</button>
     </div>
@@ -57,6 +60,7 @@
   </div>
   <section id="continue" hidden></section>
   <div class="books" id="books"></div>
+  <div class="selbar" id="selBar" hidden><span id="selN"></span><button class="btn" id="selMove" type="button"><svg viewBox="0 0 24 24"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z"/><path d="M10 13.5h5M13 11l2.5 2.5L13 16"/></svg>نقل إلى مجلد</button><button class="btn ghost" id="selFav" type="button">مفضلة</button></div>
   <input type="file" id="file" accept=".pdf,.epub,.txt,.md,.markdown,.html,.htm,application/pdf,application/epub+zip,text/plain,text/markdown,text/html" multiple hidden>
 </main>
 <main id="notesView" class="view">
